@@ -1,7 +1,8 @@
-IShred 1.0.3 ties the app into TorusApps.com.
+IShred 1.0.4
 
-- Settings: Check for a newer version and Website open the IShred page on torusapps.com, More apps opens torusapps.com, and there are new Privacy policy and Email rows. IShred still never goes online.
-- The in-app list of other apps and its 70 icons are gone, so the app is smaller.
-- A new animated opening screen, and the Android 12+ splash now matches light and dark mode.
+New
+- IShred is now open source under the GNU GPL version 3. Anyone can read the code, check what it does and build it themselves: github.com/CustomGPTer/ishred
+- Settings has an "Open source (GPL-3.0)" row that opens the source code and licence.
+- Each release is now checked automatically against the published source, file for file.
 
-Installs over the earlier version and keeps everything.
+Nothing else has changed. Install over your current IShred to keep everything.
