@@ -8,6 +8,29 @@
 
 <p align="center"><img src="screens/ishred-1.webp" width="220" alt="IShred screen 1"> <img src="screens/ishred-2.webp" width="220" alt="IShred screen 2"> <img src="screens/ishred-3.webp" width="220" alt="IShred screen 3"></p>
 
+## Open source
+
+IShred is free and open source under the [GNU GPL version 3](LICENSE), with the additional terms in [NOTICE](NOTICE). Anyone can read the code, check what it does and build it themselves.
+
+- **Source code:** the [`IShred/`](IShred/) folder.
+- **How it is secured:** [SECURITY.md](SECURITY.md) explains what it protects against and how.
+- **Every release is checked:** the [Verify release](../../actions/workflows/verify.yml) workflow builds IShred from this code and confirms the published APK matches it file for file (apart from its signature).
+- **Forks are welcome,** but they must keep the credit "Based on IShred by Jonathan Jackson – torusapps.com" in their About screen, use their own name and icon, and stay under GPL-3.0.
+- **Questions and ideas:** [Torus Apps community](https://github.com/CustomGPTer/torus-community/discussions).
+
+### Build it yourself
+
+Python 3, JDK 21 and the Android SDK (build tools 37.0.0, platform 37.2), on Linux or WSL. Make a `toolchain` folder in `IShred` holding `jdk`, `sdk/build-tools/37.0.0`, `sdk/platforms/android-37.2` and `ecj-3.42.0.jar` (links are fine), then:
+
+```
+cd IShred
+ISHRED_TOOLCHAIN="$PWD/toolchain" python3 tools/build.py
+ISHRED_TOOLCHAIN="$PWD/toolchain" python3 tools/test_core.py
+python3 ../.github/verify_apk.py IShred.apk dist/IShred_1.0.4.apk
+```
+
+Without the original key in `private/`, the build signs with a new throwaway key of its own. The last line compares your build with an APK downloaded from torusapps.com or the Releases page.
+
 ## About IShred
 
 IShred overwrites the files and folders you choose before deleting them, with eight methods including your own patterns, read-back checks, free-space overwrite and signed reports. It has no internet permission.

@@ -1,0 +1,16 @@
+<resources>
+    <!-- Light phones: window and Android 12+ splash open on IShred's light background (no dark flash). -->
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#62E9AE</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#F3F8F6</item>
+        <item name="android:statusBarColor">#F3F8F6</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#F3F8F6</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="android:windowSplashScreenBackground">#F3F8F6</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#0C1B20</item>
+    </style>
+</resources>

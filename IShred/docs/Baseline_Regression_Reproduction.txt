@@ -1,0 +1,4 @@
+Original IShred 1.0.0 source, new regression tests: expected failure reproduced.
+Exception in thread "main" java.lang.AssertionError: verification failure still reports every confirmed write
+	at com.jonjackson.ishred.CoreTests.check(CoreTests.java:12)
+	at com.jonjackson.ishred.CoreTests.main(CoreTests.java:182)

@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: com.jonjackson.ishred.AndroidTests
+-------------------------------------------------------------------------------
+Tests run: 75, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 27.95 s -- in com.jonjackson.ishred.AndroidTests

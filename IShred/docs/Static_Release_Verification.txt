@@ -1,0 +1,1 @@
+PASS: compiled package/version/minimum SDK, offline manifest, original signing identity, Android 10 signing, alignment, payload, no signing secrets in APK, and SHA-256 checks

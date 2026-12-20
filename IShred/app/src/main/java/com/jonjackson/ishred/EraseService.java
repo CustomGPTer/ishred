@@ -1,0 +1,502 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// IShred – Copyright (C) 2026 Jonathan Jackson – torusapps.com
+// Forks must keep the torusapps.com credit. See NOTICE.
+package com.jonjackson.ishred;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.ServiceInfo;
+import android.os.*;
+import java.io.*;
+import java.security.SecureRandom;
+import java.util.*;
+import org.json.*;
+
+public final class EraseService extends Service {
+  public static final String CHANNEL = "erasure";
+  public static volatile boolean running = false, cancel = false;
+  public static volatile String stage = "Ready", current = "", failure = "";
+  public static volatile long processed = 0, total = 0, started = 0;
+  public static volatile long startedUptime = -1, finishedUptime = -1;
+  public static volatile int completed = 0, failed = 0, pass = 0, passes = 0;
+  public static volatile JSONObject lastReport;
+
+  public static final class Job {
+    public List<Storage.Item> items = new ArrayList<>();
+    public String method = "random";
+    public boolean verify = true, freeSpace = false;
+    public String volume;
+    public long reserve = 2L * 1024 * 1024 * 1024;
+  }
+
+  private static Job pending;
+  private static boolean cleaning;
+  private static EraseService activeService;
+  private PowerManager.WakeLock wake;
+  private volatile boolean workerActive;
+  private int latestStartId;
+  private long startedElapsed, lastHealthCheck = -1;
+  private final Handler main = new Handler(Looper.getMainLooper());
+
+  public static synchronized boolean isBusy() {
+    return running || pending != null;
+  }
+
+  public static long elapsedSeconds() {
+    if (startedUptime < 0) return 0;
+    long end = finishedUptime >= 0 ? finishedUptime : SystemClock.elapsedRealtime();
+    return Math.max(0, end - startedUptime) / 1000;
+  }
+
+  public static synchronized boolean stage(Job j) {
+    if (running || pending != null || cleaning) return false;
+    pending = j;
+    stage = "Queued";
+    processed = total = 0;
+    completed = failed = pass = passes = 0;
+    current = failure = "";
+    lastReport = null;
+    started = 0;
+    startedUptime = finishedUptime = -1;
+    return true;
+  }
+
+  public static synchronized void unstage() {
+    if (!running) pending = null;
+  }
+
+  private static synchronized Job take() {
+    Job j = pending;
+    pending = null;
+    return j;
+  }
+
+  public static void channels(Context c) {
+    NotificationManager nm = c.getSystemService(NotificationManager.class);
+    nm.createNotificationChannel(
+        new NotificationChannel(CHANNEL, "Erasure progress", NotificationManager.IMPORTANCE_LOW));
+    nm.createNotificationChannel(
+        new NotificationChannel(
+            "reminders", "Privacy review reminders", NotificationManager.IMPORTANCE_DEFAULT));
+  }
+
+  @Override
+  public void onCreate() {
+    super.onCreate();
+    channels(this);
+  }
+
+  private Notification notification() {
+    Intent open = new Intent(this, MainActivity.class);
+    PendingIntent pi =
+        PendingIntent.getActivity(
+            this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    PendingIntent stop =
+        PendingIntent.getService(
+            this,
+            1,
+            new Intent(this, EraseService.class).setAction("STOP"),
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    return new Notification.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_notification)
+        .setContentTitle("IShred · " + stage)
+        .setContentText(completed + " completed · " + failed + " need attention")
+        .setContentIntent(pi)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setVisibility(Notification.VISIBILITY_SECRET)
+        .setProgress(
+            100, (int) (total <= 0 ? 0 : Math.min(100, processed * 100.0 / total)), total <= 0)
+        .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
+        .build();
+  }
+
+  @Override
+  public int onStartCommand(Intent i, int flags, int id) {
+    latestStartId = id;
+    if (i != null && "STOP".equals(i.getAction())) {
+      cancel = true;
+      if (!workerActive) stopSelfResult(id);
+      return START_NOT_STICKY;
+    }
+    if (running) return START_NOT_STICKY;
+    Job job = take();
+    if (job == null) {
+      stopSelf();
+      return START_NOT_STICKY;
+    }
+    running = true;
+    activeService = this;
+    workerActive = true;
+    cancel = false;
+    processed = 0;
+    completed = failed = 0;
+    pass = passes = 0;
+    failure = "";
+    lastReport = null;
+    started = System.currentTimeMillis();
+    startedElapsed = SystemClock.elapsedRealtime();
+    startedUptime = startedElapsed;
+    finishedUptime = -1;
+    lastHealthCheck = -1;
+    stage = "Preparing";
+    try {
+      startForeground(27, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+      wake =
+          ((PowerManager) getSystemService(POWER_SERVICE))
+              .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IShred:erasure");
+      wake.acquire(6 * 60 * 60 * 1000L);
+    } catch (Exception e) {
+      failure = "Could not start foreground processing";
+      stage = "Could not start";
+      running = false;
+      workerActive = false;
+      activeService = null;
+      stopForeground(STOP_FOREGROUND_REMOVE);
+      stopSelfResult(id);
+      return START_NOT_STICKY;
+    }
+    new Thread(() -> execute(job), "IShred-local-worker").start();
+    return START_NOT_STICKY;
+  }
+
+  private void guard() throws Exception {
+    if (cancel) throw new EraseCore.Cancelled();
+    long now = SystemClock.elapsedRealtime();
+    if (now - startedElapsed > 5L * 60 * 60 * 1000)
+      throw new IOException("Session time limit reached. Review remaining items.");
+    // Cancellation stays checked for every buffer; Android health queries need at most 1 Hz.
+    if (lastHealthCheck >= 0 && now - lastHealthCheck < 1000) return;
+    lastHealthCheck = now;
+    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+    if (pm.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_SEVERE)
+      throw new IOException("Stopped to allow the phone to cool");
+    Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    if (battery != null) {
+      if (battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) >= 450)
+        throw new IOException("Battery is too warm; allow the phone to cool");
+      int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 100),
+          scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100),
+          plug = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+      if (scale > 0 && level * 100 / scale < 15 && plug == 0)
+        throw new IOException("Battery below 15%; connect power before continuing");
+    }
+  }
+
+  private long lastNotify;
+
+  private void progress(long n, int p, int ps, String text) {
+    processed = n;
+    pass = p;
+    passes = ps;
+    stage = text;
+    long now = SystemClock.elapsedRealtime();
+    if (now - lastNotify > 750) {
+      lastNotify = now;
+      getSystemService(NotificationManager.class).notify(27, notification());
+    }
+  }
+
+  private void execute(Job job) {
+    PrivateState state = PrivateState.get(this);
+    JSONObject payload = new JSONObject();
+    JSONArray entries = new JSONArray();
+    boolean interrupted = false;
+    long logical = 0;
+    String overall = "Completed";
+    try {
+      if (state.recovered)
+        throw new IOException(
+            "Encrypted metadata cannot be opened. Reset app storage before continuing.");
+      Patterns.Method method = Patterns.resolve(job.method);
+      payload.put("id", UUID.randomUUID().toString());
+      payload.put("started", started);
+      payload.put("method", method.name);
+      payload.put("passes", method.passes());
+      payload.put("readBackRequested", job.verify);
+      payload.put("scope", job.freeSpace ? "Free-space best effort" : "Selected local items");
+      payload.put("limitations", Storage.limitations());
+      payload.put("appVersion", Reports.appVersion(this));
+      payload.put("readBackRequested", !job.freeSpace && job.verify);
+      JSONObject journal = new JSONObject();
+      journal.put("started", started);
+      journal.put("completed", 0);
+      journal.put(
+          "note",
+          "If this session is interrupted, review original files before running again. Completed"
+              + " overwrites cannot be undone.");
+      state.put("activeJob", journal);
+      if (job.freeSpace) {
+        freeSpace(job, entries);
+      } else {
+        total = 0;
+        for (Storage.Item item : job.items)
+          if (!item.directory) {
+            long units =
+                method.passes() == 0
+                    ? 1
+                    : Math.multiplyExact(Math.max(0, item.size), method.passes());
+            total = Math.addExact(total, units);
+          }
+        total = Math.max(1, total);
+        long base = 0;
+        long lastCheckpoint = SystemClock.elapsedRealtime();
+        for (int index = 0; index < job.items.size(); index++) {
+          guard();
+          Storage.Item item = job.items.get(index);
+          current = item.name;
+          JSONObject entry = new JSONObject();
+          entry.put("item", index + 1);
+          entry.put("kind", item.directory ? "Folder" : "File");
+          entry.put("size", item.size);
+          boolean touched = false;
+          long before = processed;
+          if (state.b("detailedReports", false)) {
+            entry.put("name", item.name);
+            entry.put("location", item.ref);
+          }
+          try {
+            guard();
+            if (item.directory) {
+              if (item.localFile()) {
+                Storage.delete(this, item);
+                entry.put("status", "Empty folder removed");
+                completed++;
+              } else entry.put("status", "Folder retained; only reviewed contents were processed");
+            } else {
+              Storage.validate(this, item);
+              if (method.passes() > 0) {
+                final long offset = base;
+                try (Storage.Access access = new Storage.Access(this, item)) {
+                  touched = true;
+                  EraseCore.Result result =
+                      EraseCore.overwrite(
+                          access,
+                          item.size,
+                          method,
+                          job.verify,
+                          this::guard,
+                          (b, p, ps, s) -> progress(offset + b, p, ps, s));
+                  entry.put(
+                      "readBack", result.verified ? "Accessible bytes matched" : "Not requested");
+                }
+                guard();
+                Storage.delete(this, item);
+                entry.put("status", "Overwrite completed; directory entry deleted");
+              } else {
+                guard();
+                Storage.delete(this, item);
+                progress(base + 1, 0, 0, "Deleting");
+                entry.put("status", "Deleted without overwrite");
+                entry.put("readBack", "Not applicable");
+              }
+              logical += Math.max(0, item.size);
+              completed++;
+            }
+          } catch (EraseCore.Cancelled e) {
+            entry.put(
+                "status",
+                touched ? "Stopped; file may be partly overwritten" : "Stopped before processing");
+            entry.put("bytesWritten", Math.max(0, processed - before));
+            entries.put(entry);
+            throw e;
+          } catch (Exception e) {
+            failed++;
+            entry.put(
+                "status", touched ? "Failed; file may be partly overwritten" : "Not processed");
+            entry.put("reason", safeReason(e));
+            entry.put("bytesWritten", Math.max(0, processed - before));
+          }
+          entries.put(entry);
+          base = processed;
+          journal.put("completed", completed);
+          journal.put("failed", failed);
+          journal.put("processed", processed);
+          long now = SystemClock.elapsedRealtime();
+          if (now - lastCheckpoint >= 2000 || index == job.items.size() - 1) {
+            state.put("activeJob", journal);
+            lastCheckpoint = now;
+          }
+        }
+      }
+    } catch (EraseCore.Cancelled e) {
+      overall = "Stopped";
+      interrupted = true;
+    } catch (Exception e) {
+      failure = safeReason(e);
+      overall = "Needs attention";
+      interrupted = true;
+    } finally {
+      finishedUptime = SystemClock.elapsedRealtime();
+      try {
+        if (failed > 0 && overall.equals("Completed")) overall = "Completed with issues";
+        payload.put("finished", System.currentTimeMillis());
+        payload.put("status", overall);
+        payload.put("completed", completed);
+        payload.put("failed", failed);
+        payload.put("bytesWritten", processed);
+        payload.put("elapsedMillis", Math.max(0, finishedUptime - startedElapsed));
+        payload.put("logicalBytesRemoved", logical);
+        payload.put("interrupted", interrupted);
+        if (!job.freeSpace)
+          payload.put("remaining", Math.max(0, job.items.size() - entries.length()));
+        if (!failure.isEmpty()) payload.put("reason", failure);
+        payload.put("entries", entries);
+        JSONObject signed = state.sign(payload);
+        lastReport = signed;
+        if (state.b("history", true)) state.report(signed);
+        state.put("activeJob", new JSONObject());
+      } catch (Exception e) {
+        failure = "Operation ended, but its encrypted report could not be saved.";
+      }
+      stage = overall;
+      current = "";
+      try {
+        if (wake != null && wake.isHeld()) wake.release();
+      } catch (Exception ignored) {
+      }
+      main.post(
+          () -> {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelfResult(latestStartId);
+            workerActive = false;
+            synchronized (EraseService.class) {
+              if (activeService == this) {
+                activeService = null;
+                running = false;
+              }
+            }
+          });
+    }
+  }
+
+  private String safeReason(Exception e) {
+    if (e instanceof android.system.ErrnoException)
+      return "Storage refused this operation (" + ((android.system.ErrnoException) e).errno + ")";
+    String m = e.getMessage();
+    if (m == null) return "Storage operation failed";
+    if (m.contains("/") || m.contains("content:"))
+      return "Storage access failed; check permissions and that the item still exists";
+    return m;
+  }
+
+  private void freeSpace(Job job, JSONArray entries) throws Exception {
+    if (job.volume == null) throw new IOException("No storage volume selected");
+    File parent = new File(job.volume);
+    boolean permitted = false;
+    for (File f : getExternalFilesDirs(null))
+      if (f != null && f.getCanonicalPath().equals(parent.getCanonicalPath())) permitted = true;
+    if (!permitted) throw new IOException("Invalid free-space location");
+    long reserve = Math.max(1024L * 1024 * 1024, job.reserve);
+    long available = parent.getUsableSpace();
+    if (available <= reserve + 16L * 1024 * 1024)
+      throw new IOException("Not enough free space above the reserved margin");
+    total = available - reserve;
+    stage = "Free-space overwrite";
+    File folder = new File(parent, "ishred-temporary-" + UUID.randomUUID());
+    if (!folder.mkdir()) throw new IOException("Cannot create temporary working area");
+    byte[] buf = new byte[131072];
+    SecureRandom random = new SecureRandom();
+    List<File> files = new ArrayList<>();
+    Exception problem = null;
+    try {
+      int n = 0;
+      while (processed < total) {
+        guard();
+        if (parent.getUsableSpace() <= reserve + buf.length) break;
+        File chunk = new File(folder, "part-" + (n++));
+        files.add(chunk);
+        try (RandomAccessFile out = new RandomAccessFile(chunk, "rw")) {
+          for (int j = 0; j < 64 && processed < total; j++) {
+            guard();
+            if (parent.getUsableSpace() <= reserve + buf.length) break;
+            int count = (int) Math.min(buf.length, total - processed);
+            random.nextBytes(buf);
+            out.write(buf, 0, count);
+            progress(processed + count, 1, 1, "Free-space overwrite");
+          }
+          out.getFD().sync();
+        }
+      }
+      if (processed == 0)
+        throw new IOException("No free space above the reserve was available to overwrite");
+      completed = 1;
+    } catch (Exception e) {
+      problem = e;
+      throw e;
+    } finally {
+      Arrays.fill(buf, (byte) 0);
+      int leftovers = 0;
+      for (File f : files) if (f.exists() && !f.delete()) leftovers++;
+      if (folder.exists() && !folder.delete()) leftovers++;
+      JSONObject e = new JSONObject();
+      e.put("kind", "Temporary free-space data");
+      e.put("bytesWritten", processed);
+      e.put("targetBytes", total);
+      e.put("stoppedAtReservedMargin", processed < total);
+      e.put(
+          "cleanup",
+          leftovers == 0 ? "Temporary data removed" : "Temporary cleanup needs attention");
+      e.put("verification", "No physical-flash verification possible");
+      entries.put(e);
+      if (leftovers > 0 && problem == null)
+        throw new IOException(
+            "Some temporary data could not be removed; use temporary cleanup in Tools");
+    }
+  }
+
+  public static long cleanup(Context c) {
+    synchronized (EraseService.class) {
+      if (running || pending != null || cleaning) return -1;
+      cleaning = true;
+    }
+    try {
+      long bytes = 0;
+      for (File p : c.getExternalFilesDirs(null)) {
+        if (p == null) continue;
+        File[] dirs =
+            p.listFiles(f -> f.isDirectory() && f.getName().startsWith("ishred-temporary-"));
+        if (dirs == null) continue;
+        for (File d : dirs) {
+          try {
+            if (!d.getAbsolutePath().equals(d.getCanonicalPath())) continue;
+          } catch (IOException e) {
+            continue;
+          }
+          File[] chunks = d.listFiles();
+          if (chunks != null)
+            for (File f : chunks) {
+              if (!f.getName().matches("part-[0-9]+") || !f.isFile()) continue;
+              long size = f.length();
+              if (f.delete()) bytes += size;
+            }
+          d.delete();
+        }
+      }
+      return bytes;
+    } finally {
+      synchronized (EraseService.class) {
+        cleaning = false;
+      }
+    }
+  }
+
+  @Override
+  public void onTimeout(int startId, int fgsType) {
+    cancel = true;
+    failure = "Android stopped this long-running session. Review remaining files.";
+    stopForeground(STOP_FOREGROUND_REMOVE);
+    stopSelf();
+  }
+
+  @Override
+  public void onDestroy() {
+    if (workerActive && activeService == this) cancel = true;
+    super.onDestroy();
+  }
+
+  @Override
+  public IBinder onBind(Intent i) {
+    return null;
+  }
+}

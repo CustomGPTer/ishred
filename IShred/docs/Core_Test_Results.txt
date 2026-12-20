@@ -1,0 +1,1 @@
+PASS: 2227 core assertions. Only synthetic memory and disposable temporary files were used.
