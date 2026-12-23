@@ -39,7 +39,7 @@ import org.robolectric.shadows.*;
     qualifiers = "w360dp-h780dp-xxhdpi",
     manifest = Config.NONE,
     application = Application.class,
-    shadows = {RepairTests.AllFiles.class, RepairTests.Disk.class})
+    shadows = {RepairTests.AllFiles.class, RepairTests.Disk.class, RepairTests.Grants.class})
 @LooperMode(LooperMode.Mode.PAUSED)
 public class RepairTests {
   static final String DOCS = "com.android.externalstorage.documents";
@@ -269,6 +269,16 @@ public class RepairTests {
     @Implementation(minSdk = 30)
     protected static boolean isExternalStorageManager() {
       return allowed;
+    }
+  }
+
+  /** Android answers with a new list each time. The simulator hands out the one that it changes. */
+  @Implements(ContentResolver.class)
+  public static class Grants extends ShadowContentResolver {
+    @Implementation
+    @Override
+    protected List<UriPermission> getPersistedUriPermissions() {
+      return new ArrayList<>(super.getPersistedUriPermissions());
     }
   }
 

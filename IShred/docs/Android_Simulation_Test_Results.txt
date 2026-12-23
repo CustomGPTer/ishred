@@ -1,8 +1,8 @@
 -------------------------------------------------------------------------------
 Test set: com.jonjackson.ishred.AndroidTests
 -------------------------------------------------------------------------------
-Tests run: 86, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 32.79 s -- in com.jonjackson.ishred.AndroidTests
+Tests run: 86, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 22.42 s -- in com.jonjackson.ishred.AndroidTests
 -------------------------------------------------------------------------------
 Test set: com.jonjackson.ishred.RepairTests
 -------------------------------------------------------------------------------
-Tests run: 107, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 133.3 s -- in com.jonjackson.ishred.RepairTests
+Tests run: 107, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 77.56 s -- in com.jonjackson.ishred.RepairTests

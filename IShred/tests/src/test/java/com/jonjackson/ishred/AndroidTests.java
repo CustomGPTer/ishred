@@ -830,6 +830,7 @@ public class AndroidTests {
     ActivityController<MainActivity> controller =
         Robolectric.buildActivity(MainActivity.class).setup();
     MainActivity a = controller.get();
+    RepairTests.pump(a); // The start-up tidying runs in the background.
     org.robolectric.Shadows.shadowOf(Looper.getMainLooper())
         .idleFor(java.time.Duration.ofSeconds(1));
     AlertDialog before = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
@@ -1244,14 +1245,39 @@ public class AndroidTests {
     }
     go.invoke(a, "erase");
     shoot(a, dir, "erase", 0);
+    // The file browser part-way through a choice
+    @SuppressWarnings("unchecked")
+    List<Storage.Item> listing = (List<Storage.Item>) field(a, "listing");
+    String[][] shown = {
+      {"House move", "0"},
+      {"Old contracts", "0"},
+      {"Bank statement March.pdf", "412160"},
+      {"Job offer 2024.pdf", "238592"},
+      {"Payslips 2025.pdf", "1843200"},
+      {"Tenancy agreement.pdf", "964608"},
+    };
+    for (String[] f : shown) {
+      Storage.Item i = new Storage.Item();
+      i.name = f[0];
+      i.ref = "/storage/emulated/0/Documents/" + f[0];
+      i.size = Long.parseLong(f[1]);
+      i.directory = i.size == 0;
+      listing.add(i);
+    }
+    java.lang.reflect.Field folder = MainActivity.class.getDeclaredField("browser");
+    folder.setAccessible(true);
+    folder.set(a, new File("/storage/emulated/0/Documents"));
+    go.invoke(a, "browser");
+    shoot(a, dir, "browse", 0);
     selected.clear();
     go.invoke(a, "tools");
     shoot(a, dir, "tools", 0);
     // A session part-way through
     EraseService.running = true;
-    EraseService.stage = "Writing and checking";
+    EraseService.stage = "Overwriting";
     EraseService.total = 3L * 9183232;
     EraseService.processed = 2L * 9183232 + 4_100_000;
+    EraseService.written = EraseService.processed;
     EraseService.completed = 2;
     EraseService.failed = 0;
     EraseService.pass = 3;
@@ -1263,7 +1289,7 @@ public class AndroidTests {
     shoot(a, dir, "progress", 0);
     EraseService.running = false;
     EraseService.stage = "Ready";
-    EraseService.processed = EraseService.total = 0;
+    EraseService.processed = EraseService.total = EraseService.written = 0;
     EraseService.completed = EraseService.pass = EraseService.passes = 0;
     EraseService.startedUptime = -1;
     for (int n = 0; n < 3; n++) {
