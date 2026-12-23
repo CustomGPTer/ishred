@@ -230,6 +230,14 @@ final class Design {
       }
     }
 
+    /** Stops drawing while the app is in the background. */
+    protected void onWindowVisibilityChanged(int visibility) {
+      super.onWindowVisibilityChanged(visibility);
+      if (animator == null) return;
+      if (visibility == VISIBLE) animator.resume();
+      else animator.pause();
+    }
+
     protected void onDetachedFromWindow() {
       if (animator != null) animator.cancel();
       super.onDetachedFromWindow();
@@ -298,10 +306,12 @@ final class Design {
     Ring(Context c, int color) {
       super(c);
       this.color = color;
+      set(0);
     }
 
     void set(float f) {
       fraction = Math.max(0, Math.min(1, f));
+      setContentDescription(Math.round(fraction * 100) + " percent done");
       invalidate();
     }
 

@@ -50,6 +50,8 @@ public class AndroidTests {
     context = RuntimeEnvironment.getApplication();
     for (File f : context.getNoBackupFilesDir().listFiles())
       if (f.getName().startsWith("metadata.enc")) f.delete();
+    File[] records = new File(context.getNoBackupFilesDir(), "records").listFiles();
+    if (records != null) for (File f : records) f.delete();
     reset();
     state = PrivateState.get(context);
     state.put("welcomed", true);
@@ -101,10 +103,14 @@ public class AndroidTests {
   @Test
   public void historyRetainsAtMost100() throws Exception {
     for (int n = 0; n < 105; n++) state.report(new JSONObject().put("n", n));
-    assertEquals(100, state.array("reports").length());
-    assertEquals(104, state.array("reports").getJSONObject(0).getInt("n"));
+    assertEquals(100, state.reports().length());
+    assertEquals(104, state.report(state.reports().getJSONObject(0).getString("id")).getInt("n"));
+    assertEquals(5, state.report(state.reports().getJSONObject(99).getString("id")).getInt("n"));
+    File records = new File(context.getNoBackupFilesDir(), "records");
+    assertEquals("dropped reports leave no file behind", 100, records.list().length);
     state.clearReports();
-    assertEquals(0, state.array("reports").length());
+    assertEquals(0, state.reports().length());
+    assertEquals(0, records.list().length);
   }
 
   @Test
@@ -301,7 +307,7 @@ public class AndroidTests {
       try (Storage.Access access = new Storage.Access(context, item)) {
         EraseCore.Result r =
             EraseCore.overwrite(
-                access, item.size, Patterns.get("zero"), true, () -> {}, (b, p, ps, t) -> {});
+                access, item.size, Patterns.get("zero"), true, () -> {}, (b, k, p, ps, t) -> {});
         assertTrue(r.verified);
       }
       for (byte b : java.nio.file.Files.readAllBytes(file.toPath())) assertEquals(0, b);
@@ -906,14 +912,14 @@ public class AndroidTests {
                     "entries",
                     new JSONArray().put(new JSONObject().put("name", new String(chars)))));
     state.report(signed);
-    JSONObject retained = state.array("reports").getJSONObject(0);
+    JSONObject retained = state.report(state.reports().getJSONObject(0).getString("id"));
     assertTrue(PrivateState.valid(retained));
     JSONObject payload = Reports.payload(retained);
     assertEquals(4, payload.getInt("completed"));
     assertFalse(payload.has("entries"));
     assertTrue(payload.has("historyNote"));
     assertTrue(
-        state.array("reports").toString().getBytes("UTF-8").length < PrivateState.HISTORY_BYTES);
+        state.reports().getJSONObject(0).getLong("bytes") < PrivateState.HISTORY_BYTES);
     assertTrue(Reports.payload(signed).has("entries"));
   }
 
@@ -1221,7 +1227,7 @@ public class AndroidTests {
     go.invoke(a, "home");
     shoot(a, dir, "home", 0);
     @SuppressWarnings("unchecked")
-    List<Storage.Item> selected = (List<Storage.Item>) field(a, "selected");
+    Map<String, Storage.Item> selected = (Map<String, Storage.Item>) field(a, "selected");
     String[][] files = {
       {"Payslips 2025.pdf", "/storage/emulated/0/Documents/Payslips 2025.pdf", "1843200"},
       {"IMG_20261102_181544.jpg", "/storage/emulated/0/DCIM/Camera/IMG_20261102_181544.jpg", "4718592"},
@@ -1234,7 +1240,7 @@ public class AndroidTests {
       i.size = Long.parseLong(f[2]);
       i.modified = 1795000000L;
       i.source = "Shared storage";
-      selected.add(i);
+      selected.put(i.ref, i);
     }
     go.invoke(a, "erase");
     shoot(a, dir, "erase", 0);

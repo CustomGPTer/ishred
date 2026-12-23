@@ -26,7 +26,7 @@ Python 3, JDK 21 and the Android SDK (build tools 37.0.0, platform 37.2), on Lin
 cd IShred
 ISHRED_TOOLCHAIN="$PWD/toolchain" python3 tools/build.py
 ISHRED_TOOLCHAIN="$PWD/toolchain" python3 tools/test_core.py
-python3 ../.github/verify_apk.py IShred.apk dist/IShred_1.0.4.apk
+python3 ../.github/verify_apk.py IShred.apk dist/IShred_1.0.5.apk
 ```
 
 Without the original key in `private/`, the build signs with a new throwaway key of its own. The last line compares your build with an APK downloaded from torusapps.com or the Releases page.
@@ -39,28 +39,30 @@ IShred overwrites the files and folders you choose before deleting them, with ei
 
 - **Eight methods:** One random pass, zeros, ones, complementary, three-pass, seven-pass, the 35-pass Gutmann set, or delete only.
 - **Your own patterns:** 1 to 50 random passes, or your own sequence of bytes and three-byte patterns.
-- **Read-back check:** Each block is written, flushed and read back. A mismatch stops that file and it is never just deleted instead.
+- **Read-back check:** After each pass the whole file is flushed, read again from start to end and compared. A mismatch stops that file and it is never just deleted instead.
+- **Scrambled names:** Each file is renamed to random letters before it is deleted, so its old name is harder to recover.
 - **Free-space overwrite:** Fills the free space with random data and removes it again, keeping a margin you choose free.
 
 ### Finding files
 
 - **Built-in file browser:** Search, sort by name, size or date, filter by type and select in bulk, with optional photo previews kept in memory only.
 - **Media and downloads:** Photos, camera files, videos, music, documents, downloads and thumbnail folders in a tap.
-- **Duplicates and large files:** Matching files found by size and SHA-256, and files over 25 MB, largest first. Nothing is ticked for you.
+- **Duplicates and large files:** Matching files found by size and SHA-256, each shown beside the copy that stays, and files over 25 MB, largest first. Nothing is ticked for you.
 - **SD cards and USB drives:** Any storage Android shows, through IShred's browser or the system picker.
 
 ### Safe by design
 
-- **Review and confirm:** Tick to confirm, hold to erase, and type ERASE for big jobs.
+- **Review and confirm:** See every file in the job, tick to confirm, hold to erase, and type ERASE for big jobs.
 - **Protected folders:** Your own list of folders that can never be erased, as well as Android's system and app folders.
 - **Checks before writing:** A file that has changed, been swapped for a link or has more than one name is skipped.
-- **Stops when it should:** If the phone gets too hot or the battery drops below 15% unplugged, IShred stops and says why.
+- **Stops when it should:** If the phone gets too hot or the battery drops below 15% unplugged, IShred ends the session, leaves the remaining files alone and says why.
 
 ### Your records
 
 - **Signed reports:** Each session's report is signed on the phone, so any later change to it shows.
 - **PDF and JSON:** Export a report to wherever you choose. File names are left out unless you switch them on.
 - **Presets and reminders:** Save a set of folders and a method, and an optional weekly reminder to review. Nothing is ever deleted on a schedule.
+- **Finished notice:** A notification says how a session ended if you have left IShred.
 - **Contacts and clipboard:** Delete chosen contacts, or clear the clipboard, when you ask.
 
 ## Download the IShred APK

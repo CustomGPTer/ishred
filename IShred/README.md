@@ -1,6 +1,6 @@
-# IShred 1.0.4
+# IShred 1.0.5
 
-Offline Android data eraser by Jonathan Jackson. Android 10 / API 29 and later. Package: `com.jonjackson.ishred`; version code: `104`; target SDK: `35`.
+Offline Android data eraser by Jonathan Jackson. Android 10 / API 29 and later. Package: `com.jonjackson.ishred`; version code: `105`; target SDK: `35`.
 
 IShred processes selected local files in place. It has no media vault, recovery-code store, internet permission, advertising, analytics, accounts or subscriptions. Settings, saved selection references and optional report metadata are encrypted locally. It never imports or retains original-file copies. Free-space overwriting creates temporary random data and removes its own working files afterwards.
 
@@ -33,19 +33,17 @@ For future updates, raise the manifest version code and version name and keep th
 - `EraseCore.java`: platform-independent overwrite and read-back engine.
 - `Patterns.java`: explicit overwrite sequences and custom pattern parser.
 - `EraseService.java`: foreground processing, cancellation, guard checks and reporting.
-- `PrivateState.java`: AES-256-GCM metadata storage, credential checking and report signing.
+- `PrivateState.java`: AES-256-GCM settings and record storage, credential checking and report signing. Settings are in `metadata.enc`; each report, preset and unfinished selection is its own file in `records/`.
 - `Reports.java`: report presentation and direct PDF export.
 - `ReminderReceiver.java`: local weekly review notifications on a fixed weekly rhythm; never automatic deletion.
 - Settings › More apps, Website, Privacy policy and Email open torusapps.com (or the email app) outside IShred, which never goes online.
 - `OpeningView.java`: the 2.5 s animated opening screen shown on a cold start.
 
-See `docs/IShred_1.0.2_Handover.md` for operation details, differences from the reference app, validation and phone checks.
-
 ## Tests
 
 `tools/test_core.py` runs offline tests against synthetic buffers and disposable temporary files. It never targets user media.
 
-`tools/test_android.py` is an optional Robolectric simulation suite. It requires Maven, test dependencies and the Android 10/15 Robolectric framework jars cached in `~/.m2`. These test-only dependencies are not inside the APK or offline build bundle. `ISHRED_MAVEN` can specify a Maven executable. The runner uses offline Maven mode; dependency installation is a separate development task.
+`tools/test_android.py` is an optional Robolectric simulation suite: `AndroidTests` covers the app in general and `RepairTests` has a test for each fault repaired in 1.0.5. It requires Maven, test dependencies and the Android 10/15 Robolectric framework jars cached in `~/.m2`. These test-only dependencies are not inside the APK or offline build bundle. `ISHRED_MAVEN` can specify a Maven executable. The runner uses offline Maven mode; dependency installation is a separate development task.
 
 Some Android POSIX operations are simulated using test-only Java file adapters because Robolectric does not implement those native operations completely. The test Keystore is an in-memory provider. These tests do not validate physical phone storage, OEM document providers or hardware-backed key protection.
 
@@ -61,4 +59,8 @@ Version 1.0.1 corrects failure reporting, transactional settings/lock persistenc
 
 ## 1.0.2
 
-Version 1.0.2 fixes the weekly reminder being pushed back every time the app opened, version text fixed at 1.0.1, wrong tries not cleared by a biometric unlock, a missing erase notification on Android 13+, a contacts result shown over the lock screen, internal names in Settings and a duplicate protected folder. It adds Check for a newer version, More apps and Website under Settings › About, and the house-style bottom bar. See `docs/IShred_1.0.2_Error_Review.md`.
+Version 1.0.2 fixes the weekly reminder being pushed back every time the app opened, version text fixed at 1.0.1, wrong tries not cleared by a biometric unlock, a missing erase notification on Android 13+, a contacts result shown over the lock screen, internal names in Settings and a duplicate protected folder. It adds Check for a newer version, More apps and Website under Settings › About, and the house-style bottom bar. See `docs/history/IShred_1.0.2_Error_Review.md`.
+
+## 1.0.5
+
+Version 1.0.5 repairs the 44 faults found in a full audit of 1.0.4. The most serious were a session that carried on through every file after overheating, photos from Android's Recent list that could not be erased, a way past a protected Documents folder on Android 10, and scans that found nothing when started at the top of internal storage. It also scrambles names before deleting, shows a finished notification and shows which duplicate stays. See `docs/IShred_1.0.5_Error_Review.md`.

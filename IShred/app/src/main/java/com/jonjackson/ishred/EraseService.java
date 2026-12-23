@@ -13,12 +13,17 @@ import java.util.*;
 import org.json.*;
 
 public final class EraseService extends Service {
-  public static final String CHANNEL = "erasure";
+  public static final String CHANNEL = "erasure", RESULTS = "results";
+  static final int PROGRESS_ID = 27, RESULT_ID = 28;
   public static volatile boolean running = false, cancel = false;
   public static volatile String stage = "Ready", current = "", failure = "";
-  public static volatile long processed = 0, total = 0, started = 0;
+  /** Units of work for the progress bar, and the bytes really written, which are not the same. */
+  public static volatile long processed = 0, total = 0, written = 0, started = 0;
   public static volatile long startedUptime = -1, finishedUptime = -1;
-  public static volatile int completed = 0, failed = 0, pass = 0, passes = 0;
+  public static volatile int completed = 0, folders = 0, failed = 0, pass = 0, passes = 0;
+
+  /** The progress screen is open, so a notice about the result is not needed. */
+  public static volatile boolean watched = false;
   public static volatile JSONObject lastReport;
 
   public static final class Job {
@@ -27,6 +32,16 @@ public final class EraseService extends Service {
     public boolean verify = true, freeSpace = false;
     public String volume;
     public long reserve = 2L * 1024 * 1024 * 1024;
+
+    /** Extra things to tell the user before this job is confirmed. */
+    public final List<String> notes = new ArrayList<>();
+  }
+
+  /** A condition that must end the whole session, not only the current file. */
+  static final class SessionStop extends IOException {
+    SessionStop(String message) {
+      super(message);
+    }
   }
 
   private static Job pending;
@@ -52,8 +67,8 @@ public final class EraseService extends Service {
     if (running || pending != null || cleaning) return false;
     pending = j;
     stage = "Queued";
-    processed = total = 0;
-    completed = failed = pass = passes = 0;
+    processed = total = written = 0;
+    completed = folders = failed = pass = passes = 0;
     current = failure = "";
     lastReport = null;
     started = 0;
@@ -78,6 +93,9 @@ public final class EraseService extends Service {
     nm.createNotificationChannel(
         new NotificationChannel(
             "reminders", "Privacy review reminders", NotificationManager.IMPORTANCE_DEFAULT));
+    nm.createNotificationChannel(
+        new NotificationChannel(
+            RESULTS, "Finished or stopped", NotificationManager.IMPORTANCE_DEFAULT));
   }
 
   @Override
@@ -86,11 +104,30 @@ public final class EraseService extends Service {
     channels(this);
   }
 
+  /** Opens the running copy of the app on its progress screen. */
+  private PendingIntent openProgress() {
+    Intent open =
+        new Intent(this, MainActivity.class)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("open", "progress");
+    // Android can go on using the link that an older version made with the same number, 0.
+    return PendingIntent.getActivity(
+        this, 2, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+  }
+
+  /** "12 completed · 1 folder removed · 0 need attention" */
+  static String counts() {
+    return completed
+        + " completed · "
+        + (folders > 0 ? folders + (folders == 1 ? " folder" : " folders") + " removed · " : "")
+        + failed
+        + (failed == 1 ? " needs attention" : " need attention");
+  }
+
   private Notification notification() {
-    Intent open = new Intent(this, MainActivity.class);
-    PendingIntent pi =
-        PendingIntent.getActivity(
-            this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     PendingIntent stop =
         PendingIntent.getService(
             this,
@@ -100,8 +137,8 @@ public final class EraseService extends Service {
     return new Notification.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle("IShred · " + stage)
-        .setContentText(completed + " completed · " + failed + " need attention")
-        .setContentIntent(pi)
+        .setContentText(counts())
+        .setContentIntent(openProgress())
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setVisibility(Notification.VISIBILITY_SECRET)
@@ -129,11 +166,12 @@ public final class EraseService extends Service {
     activeService = this;
     workerActive = true;
     cancel = false;
-    processed = 0;
-    completed = failed = 0;
+    processed = written = 0;
+    completed = folders = failed = 0;
     pass = passes = 0;
     failure = "";
     lastReport = null;
+    getSystemService(NotificationManager.class).cancel(RESULT_ID);
     started = System.currentTimeMillis();
     startedElapsed = SystemClock.elapsedRealtime();
     startedUptime = startedElapsed;
@@ -141,7 +179,7 @@ public final class EraseService extends Service {
     lastHealthCheck = -1;
     stage = "Preparing";
     try {
-      startForeground(27, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+      startForeground(PROGRESS_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
       wake =
           ((PowerManager) getSystemService(POWER_SERVICE))
               .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IShred:erasure");
@@ -164,80 +202,98 @@ public final class EraseService extends Service {
     if (cancel) throw new EraseCore.Cancelled();
     long now = SystemClock.elapsedRealtime();
     if (now - startedElapsed > 5L * 60 * 60 * 1000)
-      throw new IOException("Session time limit reached. Review remaining items.");
+      throw new SessionStop("Session time limit reached. Review remaining items.");
     // Cancellation stays checked for every buffer; Android health queries need at most 1 Hz.
     if (lastHealthCheck >= 0 && now - lastHealthCheck < 1000) return;
     lastHealthCheck = now;
     PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
     if (pm.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_SEVERE)
-      throw new IOException("Stopped to allow the phone to cool");
+      throw new SessionStop("Stopped to allow the phone to cool");
     Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
     if (battery != null) {
       if (battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) >= 450)
-        throw new IOException("Battery is too warm; allow the phone to cool");
+        throw new SessionStop("Battery is too warm; allow the phone to cool");
       int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 100),
           scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100),
           plug = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
       if (scale > 0 && level * 100 / scale < 15 && plug == 0)
-        throw new IOException("Battery below 15%; connect power before continuing");
+        throw new SessionStop("Battery below 15%; connect power before continuing");
     }
   }
 
   private long lastNotify;
 
-  private void progress(long n, int p, int ps, String text) {
-    processed = n;
+  private void progress(long units, int p, int ps, String text) {
+    processed = units;
     pass = p;
     passes = ps;
     stage = text;
     long now = SystemClock.elapsedRealtime();
     if (now - lastNotify > 750) {
       lastNotify = now;
-      getSystemService(NotificationManager.class).notify(27, notification());
+      getSystemService(NotificationManager.class).notify(PROGRESS_ID, notification());
     }
+  }
+
+  /** Keeps a note of where the session is. Erasing must still work when storage is full. */
+  private static boolean keepJournal(PrivateState state, JSONObject journal) {
+    try {
+      state.put("activeJob", journal);
+      return true;
+    } catch (IllegalStateException e) {
+      return false;
+    }
+  }
+
+  /** What one item adds to the progress bar: each byte written, and each byte read back. */
+  private static long units(Storage.Item item, Patterns.Method method, boolean verify) {
+    if (item.directory) return 0;
+    if (method.passes() == 0) return 1;
+    return Math.multiplyExact(
+        Math.multiplyExact(Math.max(0, item.size), method.passes()), verify ? 2L : 1L);
   }
 
   private void execute(Job job) {
     PrivateState state = PrivateState.get(this);
     JSONObject payload = new JSONObject();
     JSONArray entries = new JSONArray();
-    boolean interrupted = false;
+    boolean interrupted = false, journalled = false;
     long logical = 0;
+    int scrambled = 0;
     String overall = "Completed";
     try {
-      if (state.recovered)
+      if (state.blocked())
         throw new IOException(
             "Encrypted metadata cannot be opened. Reset app storage before continuing.");
       Patterns.Method method = Patterns.resolve(job.method);
+      String scope = job.freeSpace ? "Free-space best effort" : "Selected local items";
       payload.put("id", UUID.randomUUID().toString());
       payload.put("started", started);
       payload.put("method", method.name);
       payload.put("passes", method.passes());
-      payload.put("readBackRequested", job.verify);
-      payload.put("scope", job.freeSpace ? "Free-space best effort" : "Selected local items");
+      payload.put("readBackRequested", !job.freeSpace && job.verify && method.passes() > 0);
+      payload.put("scope", scope);
       payload.put("limitations", Storage.limitations());
       payload.put("appVersion", Reports.appVersion(this));
-      payload.put("readBackRequested", !job.freeSpace && job.verify);
       JSONObject journal = new JSONObject();
       journal.put("started", started);
       journal.put("completed", 0);
+      journal.put("failed", 0);
+      journal.put("freeSpace", job.freeSpace);
+      journal.put("scope", scope);
+      journal.put("method", method.name);
+      journal.put("passes", method.passes());
       journal.put(
           "note",
           "If this session is interrupted, review original files before running again. Completed"
               + " overwrites cannot be undone.");
-      state.put("activeJob", journal);
+      journalled = keepJournal(state, journal);
       if (job.freeSpace) {
         freeSpace(job, entries);
       } else {
         total = 0;
         for (Storage.Item item : job.items)
-          if (!item.directory) {
-            long units =
-                method.passes() == 0
-                    ? 1
-                    : Math.multiplyExact(Math.max(0, item.size), method.passes());
-            total = Math.addExact(total, units);
-          }
+          total = Math.addExact(total, units(item, method, job.verify));
         total = Math.max(1, total);
         long base = 0;
         long lastCheckpoint = SystemClock.elapsedRealtime();
@@ -250,7 +306,7 @@ public final class EraseService extends Service {
           entry.put("kind", item.directory ? "Folder" : "File");
           entry.put("size", item.size);
           boolean touched = false;
-          long before = processed;
+          final long offset = base, before = written;
           if (state.b("detailedReports", false)) {
             entry.put("name", item.name);
             entry.put("location", item.ref);
@@ -259,14 +315,13 @@ public final class EraseService extends Service {
             guard();
             if (item.directory) {
               if (item.localFile()) {
-                Storage.delete(this, item);
+                if (Storage.delete(this, item)) scrambled++;
                 entry.put("status", "Empty folder removed");
-                completed++;
+                folders++;
               } else entry.put("status", "Folder retained; only reviewed contents were processed");
             } else {
               Storage.validate(this, item);
               if (method.passes() > 0) {
-                final long offset = base;
                 try (Storage.Access access = new Storage.Access(this, item)) {
                   touched = true;
                   EraseCore.Result result =
@@ -276,28 +331,32 @@ public final class EraseService extends Service {
                           method,
                           job.verify,
                           this::guard,
-                          (b, p, ps, s) -> progress(offset + b, p, ps, s));
+                          (w, checked, p, ps, s) -> {
+                            written = before + w;
+                            progress(offset + w + checked, p, ps, s);
+                          });
+                  access.finished(item);
                   entry.put(
                       "readBack", result.verified ? "Accessible bytes matched" : "Not requested");
                 }
                 guard();
-                Storage.delete(this, item);
+                if (Storage.delete(this, item)) scrambled++;
                 entry.put("status", "Overwrite completed; directory entry deleted");
               } else {
                 guard();
-                Storage.delete(this, item);
-                progress(base + 1, 0, 0, "Deleting");
+                if (Storage.delete(this, item)) scrambled++;
+                progress(offset + 1, 0, 0, "Deleting");
                 entry.put("status", "Deleted without overwrite");
                 entry.put("readBack", "Not applicable");
               }
               logical += Math.max(0, item.size);
               completed++;
             }
-          } catch (EraseCore.Cancelled e) {
+          } catch (EraseCore.Cancelled | SessionStop e) {
             entry.put(
                 "status",
                 touched ? "Stopped; file may be partly overwritten" : "Stopped before processing");
-            entry.put("bytesWritten", Math.max(0, processed - before));
+            entry.put("bytesWritten", written - before);
             entries.put(entry);
             throw e;
           } catch (Exception e) {
@@ -305,16 +364,16 @@ public final class EraseService extends Service {
             entry.put(
                 "status", touched ? "Failed; file may be partly overwritten" : "Not processed");
             entry.put("reason", safeReason(e));
-            entry.put("bytesWritten", Math.max(0, processed - before));
+            entry.put("bytesWritten", written - before);
           }
           entries.put(entry);
-          base = processed;
+          base = Math.addExact(base, units(item, method, job.verify));
+          processed = base;
           journal.put("completed", completed);
           journal.put("failed", failed);
-          journal.put("processed", processed);
           long now = SystemClock.elapsedRealtime();
           if (now - lastCheckpoint >= 2000 || index == job.items.size() - 1) {
-            state.put("activeJob", journal);
+            journalled |= keepJournal(state, journal);
             lastCheckpoint = now;
           }
         }
@@ -328,27 +387,41 @@ public final class EraseService extends Service {
       interrupted = true;
     } finally {
       finishedUptime = SystemClock.elapsedRealtime();
+      if (failed > 0 && overall.equals("Completed")) overall = "Completed with issues";
+      JSONObject signed = null;
       try {
-        if (failed > 0 && overall.equals("Completed")) overall = "Completed with issues";
         payload.put("finished", System.currentTimeMillis());
         payload.put("status", overall);
         payload.put("completed", completed);
+        payload.put("foldersRemoved", folders);
         payload.put("failed", failed);
-        payload.put("bytesWritten", processed);
+        payload.put("bytesWritten", written);
+        payload.put("namesScrambled", scrambled);
         payload.put("elapsedMillis", Math.max(0, finishedUptime - startedElapsed));
         payload.put("logicalBytesRemoved", logical);
         payload.put("interrupted", interrupted);
         if (!job.freeSpace)
           payload.put("remaining", Math.max(0, job.items.size() - entries.length()));
         if (!failure.isEmpty()) payload.put("reason", failure);
+        if (!journalled)
+          payload.put(
+              "journalNote",
+              "Storage was too full to keep a running record of this session.");
         payload.put("entries", entries);
-        JSONObject signed = state.sign(payload);
+        signed = state.sign(payload);
         lastReport = signed;
-        if (state.b("history", true)) state.report(signed);
-        state.put("activeJob", new JSONObject());
       } catch (Exception e) {
-        failure = "Operation ended, but its encrypted report could not be saved.";
+        addFailure("The signed report could not be made.");
       }
+      // Cleared on its own, so that a report that cannot be saved is not taken for an interruption.
+      keepJournal(state, new JSONObject());
+      if (signed != null && state.b("history", true))
+        try {
+          state.report(signed);
+        } catch (Exception e) {
+          addFailure(
+              "The report could not be saved. Export it from this screen before closing IShred.");
+        }
       stage = overall;
       current = "";
       try {
@@ -358,6 +431,7 @@ public final class EraseService extends Service {
       main.post(
           () -> {
             stopForeground(STOP_FOREGROUND_REMOVE);
+            announce();
             stopSelfResult(latestStartId);
             workerActive = false;
             synchronized (EraseService.class) {
@@ -368,6 +442,34 @@ public final class EraseService extends Service {
             }
           });
     }
+  }
+
+  private static void addFailure(String text) {
+    failure = failure.isEmpty() ? text : failure + " " + text;
+  }
+
+  /** Says how the session ended, unless the user is already looking at the result. */
+  private void announce() {
+    if (watched) return;
+    String title =
+        stage.equals("Completed")
+            ? "Erase finished"
+            : stage.equals("Completed with issues")
+                ? "Erase finished with issues"
+                : stage.equals("Stopped") ? "Erase stopped" : "Erase needs attention";
+    String text = failure.isEmpty() ? counts() : failure + " " + counts();
+    getSystemService(NotificationManager.class)
+        .notify(
+            RESULT_ID,
+            new Notification.Builder(this, RESULTS)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("IShred · " + title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(openProgress())
+                .setAutoCancel(true)
+                .setVisibility(Notification.VISIBILITY_SECRET)
+                .build());
   }
 
   private String safeReason(Exception e) {
@@ -413,7 +515,8 @@ public final class EraseService extends Service {
             int count = (int) Math.min(buf.length, total - processed);
             random.nextBytes(buf);
             out.write(buf, 0, count);
-            progress(processed + count, 1, 1, "Free-space overwrite");
+            written += count;
+            progress(written, 1, 1, "Free-space overwrite");
           }
           out.getFD().sync();
         }
@@ -431,9 +534,9 @@ public final class EraseService extends Service {
       if (folder.exists() && !folder.delete()) leftovers++;
       JSONObject e = new JSONObject();
       e.put("kind", "Temporary free-space data");
-      e.put("bytesWritten", processed);
+      e.put("bytesWritten", written);
       e.put("targetBytes", total);
-      e.put("stoppedAtReservedMargin", processed < total);
+      e.put("stoppedAtReservedMargin", problem == null && written < total);
       e.put(
           "cleanup",
           leftovers == 0 ? "Temporary data removed" : "Temporary cleanup needs attention");

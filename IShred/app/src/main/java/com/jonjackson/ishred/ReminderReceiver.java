@@ -56,8 +56,12 @@ public final class ReminderReceiver extends BroadcastReceiver {
     PendingIntent open =
         PendingIntent.getActivity(
             c,
-            32,
-            new Intent(c, MainActivity.class),
+            33, // 32 was used up to 1.0.4, without these flags.
+            new Intent(c, MainActivity.class)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     if (Build.VERSION.SDK_INT < 33
         || c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == 0)

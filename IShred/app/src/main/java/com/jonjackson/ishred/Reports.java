@@ -11,15 +11,16 @@ import java.util.*;
 import org.json.*;
 
 public final class Reports {
-  static final String FALLBACK_VERSION = "1.0.3";
+  /** A long report is cut to this many items on screen. Exports always hold them all. */
+  static final int SCREEN_ITEMS = 200;
 
   /** The installed version name, so About, reports and exports always match the APK. */
   public static String appVersion(android.content.Context c) {
     try {
       String v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
-      return v == null || v.isEmpty() ? FALLBACK_VERSION : v;
+      return v == null || v.isEmpty() ? "unknown" : v;
     } catch (Exception e) {
-      return FALLBACK_VERSION;
+      return "unknown";
     }
   }
 
@@ -36,6 +37,10 @@ public final class Reports {
   }
 
   public static String summary(JSONObject report) {
+    return summary(report, Integer.MAX_VALUE);
+  }
+
+  public static String summary(JSONObject report, int most) {
     JSONObject p = payload(report);
     StringBuilder b = new StringBuilder();
     b.append("IShred operation report\n\n")
@@ -53,21 +58,28 @@ public final class Reports {
         .append(p.optInt("passes"))
         .append("\nCompleted: ")
         .append(p.optInt("completed"))
+        .append(p.has("foldersRemoved") ? "\nEmpty folders removed: " + p.optInt("foldersRemoved") : "")
         .append("\nNeeds attention: ")
         .append(p.optInt("failed"))
         .append("\nUnprocessed: ")
         .append(p.optInt("remaining"))
         .append("\nBytes written: ")
         .append(p.optLong("bytesWritten"))
+        .append(
+            p.has("namesScrambled")
+                ? "\nNames scrambled before deletion: " + p.optInt("namesScrambled")
+                : "")
         .append("\nSignature: ")
         .append(PrivateState.valid(report) ? "Valid for the embedded signing key" : "Not verified")
         .append("\n");
     if (p.has("reason")) b.append("\nNote: ").append(p.optString("reason")).append("\n");
+    if (p.has("journalNote"))
+      b.append("\nNote: ").append(p.optString("journalNote")).append("\n");
     if (p.has("historyNote"))
       b.append("\nHistory: ").append(p.optString("historyNote")).append("\n");
     JSONArray entries = p.optJSONArray("entries");
     if (entries != null)
-      for (int i = 0; i < entries.length(); i++) {
+      for (int i = 0; i < Math.min(most, entries.length()); i++) {
         JSONObject e = entries.optJSONObject(i);
         if (e == null) continue;
         b.append("\n")
@@ -79,6 +91,10 @@ public final class Reports {
         if (e.has("reason")) b.append(e.optString("reason")).append("\n");
         if (e.has("readBack")) b.append("Read-back: ").append(e.optString("readBack")).append("\n");
       }
+    if (entries != null && entries.length() > most)
+      b.append("\n")
+          .append(String.format(Locale.UK, "%,d", entries.length() - most))
+          .append(" more items. Export the report to see them all.\n");
     return b.append("\n")
         .append(Storage.limitations())
         .append(

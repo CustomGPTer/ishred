@@ -4,6 +4,7 @@
 package com.jonjackson.ishred;
 
 import java.io.*;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
 
@@ -26,7 +27,8 @@ public final class EraseCore {
   }
 
   public interface Progress {
-    void update(long bytes, int pass, int passes, String stage);
+    /** Bytes written to, and read back from, this file so far, across all passes. */
+    void update(long written, long checked, int pass, int passes, String stage);
   }
 
   public static final class Cancelled extends IOException {
@@ -36,7 +38,7 @@ public final class EraseCore {
   }
 
   public static final class Result {
-    public long bytes;
+    public long bytes, checked;
     public boolean verified;
   }
 
@@ -50,7 +52,8 @@ public final class EraseCore {
       throws Exception {
     if (expected < 0 || f.size() != expected)
       throw new IOException("File size changed; review selection again");
-    byte[] buf = new byte[131072], check = new byte[131072];
+    byte[] buf = new byte[131072];
+    MessageDigest digest = verify ? MessageDigest.getInstance("SHA-256") : null;
     SecureRandom rng = new SecureRandom();
     int[] sequence = Patterns.sequence(method, rng);
     Result result = new Result();
@@ -70,39 +73,55 @@ public final class EraseCore {
             written += w;
             result.bytes += w;
             // Report confirmed writes before any later flush/read can fail or be cancelled.
-            progress.update(result.bytes, pass + 1, method.passes(), "Overwriting");
+            progress.update(
+                result.bytes, result.checked, pass + 1, method.passes(), "Overwriting");
           }
-          if (verify) {
-            f.sync();
-            int read = 0;
-            while (read < n) {
-              guard.check();
-              int got = f.read(check, read, n - read, position + read);
-              if (got <= 0) throw new IOException("Verification read incomplete");
-              if (got > n - read) throw new IOException("Storage returned an invalid read count");
-              read += got;
-            }
-            for (int i = 0; i < n; i++)
-              if (check[i] != buf[i])
-                throw new IOException("Read-back did not match written bytes");
-          }
+          if (verify) digest.update(buf, 0, n);
           position += n;
-          progress.update(
-              result.bytes,
-              pass + 1,
-              method.passes(),
-              verify ? "Writing and checking" : "Overwriting");
         }
         f.sync();
         if (f.size() != expected) throw new IOException("File changed during overwrite");
+        if (verify) readBack(f, expected, digest, buf, result, pass, method, guard, progress);
       }
       guard.check();
       result.verified = verify && method.passes() > 0;
       return result;
     } finally {
       Arrays.fill(buf, (byte) 0);
-      Arrays.fill(check, (byte) 0);
     }
+  }
+
+  /**
+   * Reads the whole file again once a pass is flushed, and compares it with what was written. This
+   * proves what the file system returns. Android has no public way to empty its memory cache, so
+   * small files may be answered from memory.
+   */
+  private static void readBack(
+      Access f,
+      long expected,
+      MessageDigest digest,
+      byte[] buf,
+      Result result,
+      int pass,
+      Patterns.Method method,
+      Guard guard,
+      Progress progress)
+      throws Exception {
+    byte[] wrote = digest.digest();
+    long position = 0;
+    while (position < expected) {
+      guard.check();
+      int want = (int) Math.min(buf.length, expected - position);
+      int got = f.read(buf, 0, want, position);
+      if (got <= 0) throw new IOException("Verification read incomplete");
+      if (got > want) throw new IOException("Storage returned an invalid read count");
+      digest.update(buf, 0, got);
+      position += got;
+      result.checked += got;
+      progress.update(result.bytes, result.checked, pass + 1, method.passes(), "Checking");
+    }
+    if (!MessageDigest.isEqual(wrote, digest.digest()))
+      throw new IOException("Read-back did not match written bytes");
   }
 
   public static final class FileAccess implements Access {

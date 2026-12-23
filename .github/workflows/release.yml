@@ -13,6 +13,7 @@ on:
         default: false
 permissions:
   contents: write
+  actions: write
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -36,5 +37,10 @@ jobs:
           extra=""
           if [ "${{ inputs.prerelease }}" = "true" ]; then extra="--prerelease"; fi
           gh release create "v${{ inputs.version }}" $files --target main --title "IShred ${{ inputs.version }}" --notes-file NOTES.md $extra
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # A release made with this token does not start other workflows, so start the check here.
+      - name: Check the release against its source
+        run: gh workflow run verify.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="v${{ inputs.version }}"
         env:
           GH_TOKEN: ${{ github.token }}

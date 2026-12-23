@@ -62,7 +62,7 @@ public final class CoreTests {
       Patterns.Method method = Patterns.resolve(id);
       EraseCore.Result r =
           EraseCore.overwrite(
-              m, m.data.length, method, true, () -> {}, (b, p, ps, s) -> counts.add(b));
+              m, m.data.length, method, true, () -> {}, (b, k, p, ps, s) -> counts.add(b));
       check(r.bytes == (long) m.data.length * method.passes(), id + " exact writes");
       check(r.verified, id + " verified");
       check(counts.get(counts.size() - 1) == r.bytes, id + " progress exact");
@@ -76,7 +76,7 @@ public final class CoreTests {
     }
     Memory empty = new Memory(0);
     check(
-        EraseCore.overwrite(empty, 0, Patterns.get("zero"), true, () -> {}, (a, b, c, d) -> {})
+        EraseCore.overwrite(empty, 0, Patterns.get("zero"), true, () -> {}, (w, k, p, n, t) -> {})
                 .bytes
             == 0,
         "empty file");
@@ -84,7 +84,7 @@ public final class CoreTests {
     corrupt.corrupt = true;
     boolean rejected = false;
     try {
-      EraseCore.overwrite(corrupt, 4096, Patterns.get("zero"), true, () -> {}, (a, b, c, d) -> {});
+      EraseCore.overwrite(corrupt, 4096, Patterns.get("zero"), true, () -> {}, (w, k, p, n, t) -> {});
     } catch (IOException expected) {
       rejected = true;
     }
@@ -93,7 +93,7 @@ public final class CoreTests {
     noWrite.noProgress = true;
     rejected = false;
     try {
-      EraseCore.overwrite(noWrite, 100, Patterns.get("random"), true, () -> {}, (a, b, c, d) -> {});
+      EraseCore.overwrite(noWrite, 100, Patterns.get("random"), true, () -> {}, (w, k, p, n, t) -> {});
     } catch (IOException expected) {
       rejected = true;
     }
@@ -101,7 +101,7 @@ public final class CoreTests {
     Memory changed = new Memory(99);
     rejected = false;
     try {
-      EraseCore.overwrite(changed, 100, Patterns.get("random"), true, () -> {}, (a, b, c, d) -> {});
+      EraseCore.overwrite(changed, 100, Patterns.get("random"), true, () -> {}, (w, k, p, n, t) -> {});
     } catch (IOException expected) {
       rejected = true;
     }
@@ -118,7 +118,7 @@ public final class CoreTests {
           () -> {
             if (++guard[0] > 4) throw new EraseCore.Cancelled();
           },
-          (a, b, c, d) -> {});
+          (w, k, p, n, t) -> {});
     } catch (EraseCore.Cancelled expected) {
       rejected = true;
     }
@@ -157,7 +157,7 @@ public final class CoreTests {
     Memory delete = new Memory(500);
     check(
         EraseCore.overwrite(
-                        delete, 500, Patterns.get("delete"), false, () -> {}, (a, b, c, d) -> {})
+                        delete, 500, Patterns.get("delete"), false, () -> {}, (w, k, p, n, t) -> {})
                     .bytes
                 == 0
             && delete.writes == 0,
@@ -168,7 +168,7 @@ public final class CoreTests {
       long length = Files.size(temp);
       try (EraseCore.FileAccess access = new EraseCore.FileAccess(temp.toFile())) {
         EraseCore.overwrite(
-            access, length, Patterns.get("zero"), true, () -> {}, (a, b, c, d) -> {});
+            access, length, Patterns.get("zero"), true, () -> {}, (w, k, p, n, t) -> {});
       }
       for (byte b : Files.readAllBytes(temp))
         if (b != 0) throw new AssertionError("disk content not zero");
@@ -184,19 +184,34 @@ public final class CoreTests {
       EraseCore.overwrite(
           mismatch,
           mismatch.size(),
-          Patterns.get("zero"),
+          Patterns.get("ones"),
           true,
           () -> {},
-          (b, p, ps, t) -> observed[0] = b);
+          (b, k, p, ps, t) -> observed[0] = b);
     } catch (IOException expected) {
       rejected = true;
     }
     check(
-        rejected && observed[0] == 131072,
+        rejected && observed[0] == 300003,
         "verification failure still reports every confirmed write");
+    Memory halted = new Memory(300003);
+    halted.corrupt = true;
+    observed[0] = 0;
+    rejected = false;
+    try {
+      EraseCore.overwrite(
+          halted,
+          halted.size(),
+          Patterns.parseSequence("00,FF"),
+          true,
+          () -> {},
+          (b, k, p, ps, t) -> observed[0] = b);
+    } catch (IOException expected) {
+      rejected = true;
+    }
     check(
-        mismatch.data[131071] == 0 && mismatch.data[131072] == 0x41,
-        "verification failure leaves the unprocessed tail unchanged");
+        rejected && observed[0] == 300003 && halted.data[0] == 0 && halted.data[300002] == 0,
+        "verification failure in one pass stops the next pass from starting");
 
     Memory partial =
         new Memory(20) {
@@ -211,7 +226,7 @@ public final class CoreTests {
     rejected = false;
     try {
       EraseCore.overwrite(
-          partial, 20, Patterns.get("zero"), true, () -> {}, (b, p, ps, t) -> observed[0] = b);
+          partial, 20, Patterns.get("zero"), true, () -> {}, (b, k, p, ps, t) -> observed[0] = b);
     } catch (IOException expected) {
       rejected = true;
     }
@@ -236,13 +251,70 @@ public final class CoreTests {
           Patterns.get("zero"),
           true,
           () -> {},
-          (b, p, ps, t) -> observed[0] = b);
+          (b, k, p, ps, t) -> observed[0] = b);
     } catch (EraseCore.Cancelled expected) {
       rejected = true;
     }
     check(
         rejected && observed[0] == 21,
         "stopping during verification preserves the actual written count");
+
+    // Read-back starts only once the whole pass is written and flushed, and covers every byte.
+    for (int passes = 1; passes <= 3; passes++) {
+      List<String> events = new ArrayList<>();
+      Memory traced =
+          new Memory(400000) {
+            @Override
+            public int write(byte[] b, int o, int n, long p) throws IOException {
+              events.add("write");
+              return super.write(b, o, n, p);
+            }
+
+            @Override
+            public int read(byte[] b, int o, int n, long p) throws IOException {
+              events.add("read");
+              return super.read(b, o, n, p);
+            }
+
+            @Override
+            public void sync() {
+              events.add("sync");
+            }
+          };
+      EraseCore.Result r =
+          EraseCore.overwrite(
+              traced,
+              400000,
+              Patterns.custom(passes),
+              true,
+              () -> {},
+              (w, k, p, n, t) -> {});
+      StringBuilder steps = new StringBuilder();
+      for (int n = 0; n < events.size(); n++)
+        if (n == 0 || !events.get(n).equals(events.get(n - 1))) steps.append(events.get(n)).append(' ');
+      StringBuilder expected = new StringBuilder();
+      for (int n = 0; n < passes; n++) expected.append("write sync read ");
+      check(steps.toString().equals(expected.toString()), "one flush, then read back, per pass");
+      check(r.checked == 400000L * passes, "read-back covers every byte of every pass");
+    }
+    // A byte that changes after it was written is caught wherever it is in the file.
+    for (int at : new int[] {0, 131071, 131072, 299999}) {
+      Memory late =
+          new Memory(300000) {
+            @Override
+            public void sync() {
+              data[at] ^= 1;
+            }
+          };
+      rejected = false;
+      try {
+        EraseCore.overwrite(
+            late, 300000, Patterns.get("random"), true, () -> {}, (w, k, p, n, t) -> {});
+      } catch (IOException expected) {
+        rejected = true;
+      }
+      check(rejected, "a single wrong byte is caught at " + at);
+    }
 
     System.out.println(
         "PASS: "
