@@ -84,13 +84,30 @@ public final class MainActivity extends Activity {
   private static final int PICK_FILES = 101, PICK_FOLDER = 102, EXPORT = 103;
   private static final int ASK_NOTICES = 8, ASK_STORAGE = 9, ASK_CONTACTS = 10, ASK_REMINDER = 11;
 
+  /** When the language was last changed here, so that the rebuilt screen stays open where it was. */
+  private static final long NEVER = -1000000;
+
+  private static long languageChangedAt = NEVER;
+  private static int languageChangedPosition;
+
+  @Override
+  protected void attachBaseContext(Context base) {
+    super.attachBaseContext(base);
+    Str.init(base);
+    Str.apply(this);
+  }
+
   @Override
   public void onCreate(Bundle saved) {
     super.onCreate(saved);
     state = PrivateState.get(this);
     method = state.s("defaultMethod", "random");
     verify = state.b("verify", true);
-    unlocked = !state.b("lock", false);
+    boolean sameVisit =
+        saved != null && SystemClock.elapsedRealtime() - languageChangedAt < 5000;
+    languageChangedAt = NEVER;
+    if (sameVisit) positions.put("settings", languageChangedPosition);
+    unlocked = sameVisit || !state.b("lock", false);
     EraseService.channels(this);
     if (state.b("reminders", false)) ReminderReceiver.schedule(this, true);
     if (saved == null) {
@@ -110,7 +127,7 @@ public final class MainActivity extends Activity {
             && OpeningView.show(
                 this,
                 "IShred",
-                "Secure file eraser",
+                Str.t(R.string.secure_file_eraser),
                 bg,
                 ink,
                 accent,
@@ -322,25 +339,22 @@ public final class MainActivity extends Activity {
     String text = "";
     if (session && !journal.optBoolean("freeSpace", false))
       text =
-          "Android ended the previous session. Some items may already be partly or fully"
-              + " overwritten. Review the original selection before starting again. Completed"
-              + " overwrites cannot be undone.\n\n"
-              + journal.optInt("completed")
-              + " items had completed before the last saved checkpoint.";
+          Str.t(R.string.previous_session_ended)
+              + "\n\n"
+              + Str.q(
+                  R.plurals.items_had_completed,
+                  journal.optInt("completed"),
+                  journal.optInt("completed"));
     if (session && journal.optBoolean("freeSpace", false))
-      text = "Android ended the free-space overwrite before it finished. Your files were not touched.";
+      text = Str.t(R.string.android_ended_the_free_space_overwrite);
     if (tidied > 0)
       text +=
-          (text.isEmpty() ? "" : "\n\n")
-              + "IShred has removed "
-              + size(tidied)
-              + " of random data that a free-space overwrite had left on the phone. That space is"
-              + " free again.";
+          (text.isEmpty() ? "" : "\n\n") + Str.f(R.string.leftover_removed, size(tidied));
     if (text.isEmpty()) return;
-    dialog(session ? "Previous session interrupted" : "Temporary data removed")
+    dialog(session ? Str.t(R.string.previous_session_interrupted) : Str.t(R.string.entry_temporary_removed))
         .setMessage(text)
         .setPositiveButton(
-            "Got it",
+            Str.t(R.string.got_it),
             (a, b) -> {
               JSONObject latest = state.object("activeJob");
               if (!latest.has("started")) return;
@@ -472,7 +486,7 @@ public final class MainActivity extends Activity {
 
   private void caption(String s) {
     TextView t = text(s, 10, accent, true);
-    t.setLetterSpacing(.18f);
+    t.setLetterSpacing(Str.spacing(.18f));
     add(body, t, -2);
     gap(10);
   }
@@ -613,7 +627,7 @@ public final class MainActivity extends Activity {
 
   private void message(String title, String s) {
     if (!isFinishing() && !isDestroyed() && !stopped)
-      dialog(title).setMessage(s).setPositiveButton("Got it", null).show();
+      dialog(title).setMessage(s).setPositiveButton(Str.t(R.string.got_it), null).show();
   }
 
   private boolean saveSetting(String key, Object value) {
@@ -622,9 +636,8 @@ public final class MainActivity extends Activity {
       return true;
     } catch (IllegalStateException e) {
       message(
-          "Could not save settings",
-          "Check that the phone has free storage and try again. The setting was not changed in"
-              + " memory.");
+          Str.t(R.string.could_not_save_settings),
+          Str.t(R.string.check_that_the_phone_has_free));
       return false;
     }
   }
@@ -639,7 +652,7 @@ public final class MainActivity extends Activity {
               dlg.dismiss();
               action.accept(n);
             })
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
@@ -725,8 +738,8 @@ public final class MainActivity extends Activity {
     TextView brand = capped("IShred", 22, 1.3f, ink);
     brand.setPadding(d(10), 0, 0, 0);
     header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-    TextView badge = capped("OFFLINE", 10, 1.3f, accent);
-    badge.setLetterSpacing(.12f);
+    TextView badge = capped(Str.t(R.string.offline), 10, 1.3f, accent);
+    badge.setLetterSpacing(Str.spacing(.12f));
     badge.setPadding(d(10), d(7), d(10), d(7));
     badge.setBackground(Design.surface(this, light ? 0xFFE5F6EE : 0xFF17382D, line, 12));
     header.addView(badge);
@@ -735,7 +748,7 @@ public final class MainActivity extends Activity {
     FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(d(23), d(23), Gravity.CENTER);
     settings.addView(cog, cp);
     header.addView(settings, new LinearLayout.LayoutParams(d(48), d(48)));
-    settings.setContentDescription("Settings");
+    settings.setContentDescription(Str.t(R.string.settings));
     settings.setAccessibilityDelegate(BUTTON);
     settings.setOnClickListener(v -> go("settings"));
     add(root, header, -2);
@@ -763,7 +776,7 @@ public final class MainActivity extends Activity {
     scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
     root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     if (EraseService.isBusy() && !(route.equals("progress"))) {
-      button(body, "Erasure in progress · View", true, () -> go("progress"));
+      button(body, Str.t(R.string.erasure_in_progress_view), true, () -> go("progress"));
     }
     switch (route) {
       case "erase":
@@ -799,7 +812,7 @@ public final class MainActivity extends Activity {
     nav = row();
     nav.setPadding(d(8), d(8), d(8), d(8));
     nav.setBackground(Design.surface(this, bg, line, 0));
-    String[] names = {"Home", "Erase", "Tools", "Reports"},
+    String[] names = {Str.t(R.string.home), Str.t(R.string.erase), Str.t(R.string.tools), Str.t(R.string.reports)},
         icons = {"home", "erase", "tools", "reports"},
         routes = {"home", "erase", "tools", "reports"};
     for (int n = 0; n < 4; n++) {
@@ -834,7 +847,7 @@ public final class MainActivity extends Activity {
       LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1);
       np.setMargins(d(3), 0, d(3), 0);
       nav.addView(cell, np);
-      cell.setContentDescription(names[n] + (active ? ", selected" : ""));
+      cell.setContentDescription(active ? Str.f(R.string.nav_selected, names[n]) : names[n]);
       cell.setFocusable(true);
       cell.setOnClickListener(v -> go(target));
     }
@@ -854,16 +867,14 @@ public final class MainActivity extends Activity {
     s.addView(body);
     root.addView(s, new LinearLayout.LayoutParams(-1, -1));
     title(
-        state.unavailable ? "Settings could not be opened" : "Encrypted settings unavailable",
+        state.unavailable ? Str.t(R.string.settings_could_not_be_opened) : Str.t(R.string.encrypted_settings_unavailable),
         state.unavailable
-            ? "Android's key store did not answer. This can be a passing fault. Erasing is blocked"
-                + " until your protected folders and app lock can be read."
-            : "IShred could not authenticate its saved settings. Erasure is blocked to avoid"
-                + " bypassing an existing app lock.");
+            ? Str.t(R.string.androids_key_store_did_not_answer)
+            : Str.t(R.string.ishred_could_not_authenticate_its_saved));
     if (state.unavailable) {
       button(
           body,
-          "Try again",
+          Str.t(R.string.try_again),
           true,
           () -> {
             PrivateState.reopen();
@@ -871,15 +882,12 @@ public final class MainActivity extends Activity {
             startActivity(new Intent(this, MainActivity.class));
           });
       notice(
-          "Your settings are still saved",
-          "If this keeps happening, restart the phone and open IShred again. Clearing the app's"
-              + " data is a last resort, because it removes your settings, protected folders,"
-              + " presets and reports.");
+          Str.t(R.string.your_settings_are_still_saved),
+          Str.t(R.string.if_this_keeps_happening_restart_the));
     } else
       notice(
-          "Your original files are unaffected",
-          "To reset IShred, use Android Settings → Apps → IShred → Storage → Clear data. This"
-              + " removes IShred settings and reports, not your original media or files.");
+          Str.t(R.string.your_original_files_are_unaffected),
+          Str.t(R.string.to_reset_ishred_use_android_settings));
   }
 
   private void opening() {
@@ -894,14 +902,14 @@ public final class MainActivity extends Activity {
     TextView logo = text("IShred", 45, 0xFFF1F8F5, true);
     logo.setGravity(Gravity.CENTER);
     add(screen, logo, -2);
-    TextView sub = text("PRIVACY BY DESIGN", 11, Design.GREEN, true);
-    sub.setLetterSpacing(.2f);
+    TextView sub = text(Str.t(R.string.privacy_by_design), 11, Design.GREEN, true);
+    sub.setLetterSpacing(Str.spacing(.2f));
     sub.setGravity(Gravity.CENTER);
     sub.setPadding(0, d(16), 0, d(32));
     add(screen, sub, -2);
     TextView detail =
         text(
-            "Your device. Your data. Your choice.\nOffline erasure, thoughtfully designed.",
+            Str.t(R.string.your_device_your_data_your_choice),
             15,
             0xFFB4CCC3,
             false);
@@ -911,18 +919,15 @@ public final class MainActivity extends Activity {
     add(screen, sp, 40);
     button(
         screen,
-        "Explore IShred",
+        Str.t(R.string.explore_ishred),
         true,
         () -> {
           saveSetting("welcomed", true);
           route = "home";
           render();
           message(
-              "Welcome to IShred",
-              "Choose files in their original locations. IShred never imports or keeps copies of"
-                  + " your media.\n\n"
-                  + Storage.limitations()
-                  + "\n\nYou can enable an app lock in Settings.");
+              Str.t(R.string.welcome_to_ishred),
+              Str.f(R.string.choose_files_in_their_original_locations, Str.t(R.string.limitations)));
         });
     ScrollView intro = new ScrollView(this);
     intro.setFillViewport(true);
@@ -942,17 +947,17 @@ public final class MainActivity extends Activity {
   }
 
   private void home() {
-    caption("PRIVATE BY DESIGN");
+    caption(Str.t(R.string.private_by_design));
     LinearLayout hero = col();
     hero.setGravity(Gravity.CENTER);
     Design.Shield shield = new Design.Shield(this, state.b("motion", true));
     hero.addView(shield, new LinearLayout.LayoutParams(d(170), d(170)));
-    TextView heading = text("Leave less behind.", 31, ink, true);
+    TextView heading = text(Str.t(R.string.leave_less_behind), 31, ink, true);
     heading.setGravity(Gravity.CENTER);
     add(hero, heading, -2);
     TextView sub =
         text(
-            "Thoughtful erasure. Complete control.\nNo accounts. No internet connection.",
+            Str.t(R.string.thoughtful_erasure_complete_control_no_accounts),
             14,
             muted,
             false);
@@ -960,13 +965,13 @@ public final class MainActivity extends Activity {
     sub.setGravity(Gravity.CENTER);
     add(hero, sub, -2);
     add(body, hero, -2);
-    button(body, "Choose files to erase", true, () -> pickFiles("*/*"));
+    button(body, Str.t(R.string.choose_files_to_erase), true, () -> pickFiles("*/*"));
     LinearLayout storage = card();
     File f = Environment.getExternalStorageDirectory();
     long all = f.getTotalSpace(), free = f.getUsableSpace();
     LinearLayout values = row();
-    values.addView(text("Device storage", 14, ink, true), new LinearLayout.LayoutParams(0, -2, 1));
-    values.addView(text(size(free) + " free", 12, accent, true));
+    values.addView(text(Str.t(R.string.device_storage), 14, ink, true), new LinearLayout.LayoutParams(0, -2, 1));
+    values.addView(text(Str.f(R.string.free, size(free)), 12, accent, true));
     add(storage, values, -2);
     ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
     bar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
@@ -979,41 +984,43 @@ public final class MainActivity extends Activity {
     storage.addView(bar, bp);
     add(
         storage,
-        text(size(Math.max(0, all - free)) + " used of " + size(all), 12, muted, false),
+        text(Str.f(R.string.used_of, size(Math.max(0, all - free)), size(all)), 12, muted, false),
         -2);
     action(
         "folder",
-        "Browse files",
-        "Select in place. Nothing is imported.",
+        Str.t(R.string.browse_files),
+        Str.t(R.string.select_in_place_nothing_is_imported),
         () -> browse(Environment.getExternalStorageDirectory(), "all"));
-    action("media", "Photos & media", "Review photos, videos and audio", () -> mediaMenu());
-    action("storage", "Advanced tools", "Free space, duplicate review and more", () -> go("tools"));
+    action("media", Str.t(R.string.photos_media), Str.t(R.string.review_photos_videos_and_audio), () -> mediaMenu());
+    action("storage", Str.t(R.string.advanced_tools), Str.t(R.string.free_space_duplicate_review_and_more), () -> go("tools"));
     if (state.b("lock", false))
       button(
           body,
-          "Lock IShred now",
+          Str.t(R.string.lock_ishred_now),
           false,
           () -> {
             unlocked = false;
             render();
           });
     gap(8);
-    TextView foot = text("Offline by design · No file copies retained", 11, muted, false);
+    TextView foot = text(Str.t(R.string.offline_by_design_no_file_copies), 11, muted, false);
     foot.setGravity(Gravity.CENTER);
     add(body, foot, -2);
   }
 
   private static String size(long bytes) {
-    if (bytes < 0) return "Unknown size";
-    if (bytes < 1024) return bytes + " B";
-    String[] units = {"KiB", "MiB", "GiB", "TiB"};
+    if (bytes < 0) return Str.t(R.string.unknown_size);
+    if (bytes < 1024) return Str.f(R.string.size_b, bytes);
+    int[] units = {
+      R.string.size_kib, R.string.size_mib, R.string.size_gib, R.string.size_tib
+    };
     double n = bytes;
     int u = -1;
     do {
       n /= 1024;
       u++;
     } while (n >= 1024 && u < 3);
-    return String.format(Locale.UK, n >= 10 ? "%.1f %s" : "%.2f %s", n, units[u]);
+    return Str.f(units[u], String.format(Str.locale(), n >= 10 ? "%.1f" : "%.2f", n));
   }
 
   private long selectedBytes() {
@@ -1023,27 +1030,26 @@ public final class MainActivity extends Activity {
   }
 
   private void eraseScreen() {
-    caption("SELECT · REVIEW · ERASE");
+    caption(Str.t(R.string.select_review_erase));
     title(
-        "Your selection",
-        "Choose local files or folders, then review exactly what will be processed.");
-    button(body, "+ Select files", true, () -> pickFiles("*/*"));
-    button(body, "+ Select a folder", false, () -> pickFolder(PICK_FOLDER));
+        Str.t(R.string.your_selection),
+        Str.t(R.string.choose_local_files_or_folders_then));
+    button(body, Str.t(R.string.select_files), true, () -> pickFiles("*/*"));
+    button(body, Str.t(R.string.select_a_folder), false, () -> pickFolder(PICK_FOLDER));
     action(
         "folder",
-        "Browse shared storage",
-        "Optional broader storage permission",
+        Str.t(R.string.browse_shared_storage),
+        Str.t(R.string.optional_broader_storage_permission),
         () -> browse(Environment.getExternalStorageDirectory(), "all"));
-    section("Selected · " + selected.size());
+    section(Str.f(R.string.selected, selected.size()));
     if (selected.isEmpty())
       notice(
-          "Nothing selected",
-          "IShred works on files in their existing locations. It does not store media or file"
-              + " copies.");
+          Str.t(R.string.nothing_selected),
+          Str.t(R.string.ishred_works_on_files_in_their));
     else {
       LinearLayout summary = card();
-      add(summary, text(size(selectedBytes()) + " in selected files", 18, ink, true), -2);
-      add(summary, text("Folder contents are counted at review.", 12, muted, false), -2);
+      add(summary, text(Str.f(R.string.in_selected_files, size(selectedBytes())), 18, ink, true), -2);
+      add(summary, text(Str.t(R.string.folder_contents_are_counted_at_review), 12, muted, false), -2);
       int max = Math.min(selected.size(), 80), n = 0;
       for (Storage.Item i : selected.values()) {
         if (n++ >= max) break;
@@ -1056,10 +1062,14 @@ public final class MainActivity extends Activity {
             });
       }
       if (selected.size() > max)
-        add(body, text((selected.size() - max) + " more selected items", 13, muted, false), -2);
+        add(body, text(
+                Str.q(R.plurals.more_selected, selected.size() - max, selected.size() - max),
+                13,
+                muted,
+                false), -2);
       button(
           body,
-          "Clear selection",
+          Str.t(R.string.clear_selection),
           false,
           () -> {
             selected.clear();
@@ -1067,20 +1077,19 @@ public final class MainActivity extends Activity {
             render();
           });
     }
-    section("Erasure method");
+    section(Str.t(R.string.erasure_method));
     Patterns.Method m = Patterns.resolve(method);
-    action("shield", m.name, m.description, () -> methodMenu(false));
+    action("shield", Words.show(m.name), Words.show(m.description), () -> methodMenu(false));
     toggle(
-        "Read-back verification",
-        "Read each file again after a pass and compare it. This adds time, and does not inspect"
-            + " hidden physical flash blocks.",
+        Str.t(R.string.read_back_verification),
+        Str.t(R.string.read_each_file_again_after_a),
         verify,
         value -> {
           verify = value;
           return true;
         });
     if (!selected.isEmpty())
-      button(body, busy ? "Preparing selection…" : "Review selection", true, () -> prepare());
+      button(body, busy ? Str.t(R.string.preparing_selection) : Str.t(R.string.review_selection), true, () -> prepare());
   }
 
   private void selectionRow(Storage.Item i, Runnable remove) {
@@ -1093,8 +1102,8 @@ public final class MainActivity extends Activity {
     TextView name = text(i.name, 14, ink, true);
     name.setPadding(d(10), 0, 0, 0);
     top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-    TextView x = link("Remove", remove);
-    x.setContentDescription("Remove " + i.name);
+    TextView x = link(Str.t(R.string.remove), remove);
+    x.setContentDescription(Str.f(R.string.remove_2, i.name));
     top.addView(x);
     add(c, top, -2);
     TextView path = text(i.ref, 11, muted, false);
@@ -1105,11 +1114,11 @@ public final class MainActivity extends Activity {
       add(
           c,
           text(
-              (i.directory ? "Folder" : size(i.size))
+              (i.directory ? Str.t(R.string.folder) : size(i.size))
                   + " · "
                   + (i.modified > 0
                       ? Reports.date(i.modified < 100000000000L ? i.modified * 1000 : i.modified)
-                      : "Date unavailable"),
+                      : Str.t(R.string.date_unavailable)),
               11,
               muted,
               false),
@@ -1179,10 +1188,8 @@ public final class MainActivity extends Activity {
     ReminderReceiver.enable(this, false);
     render();
     message(
-        "Reminder not switched on",
-        "IShred is not allowed to show notifications, so a reminder could not appear. Allow them in"
-            + " Android Settings → Apps → IShred → Notifications, then switch the reminder on"
-            + " again.");
+        Str.t(R.string.reminder_not_switched_on),
+        Str.t(R.string.ishred_is_not_allowed_to_show));
   }
 
   private void methodMenu(boolean defaults) {
@@ -1190,24 +1197,23 @@ public final class MainActivity extends Activity {
     String[] opts = new String[methods.size() + 2];
     for (int n = 0; n < methods.size(); n++) {
       Patterns.Method m = methods.get(n);
-      opts[n] = m.name + " · " + m.passes() + " pass" + (m.passes() == 1 ? "" : "es");
+      opts[n] =
+          Str.q(R.plurals.method_passes, m.passes(), Words.show(m.name), m.passes());
     }
-    opts[methods.size()] = "Custom random passes…";
-    opts[methods.size() + 1] = "Design an explicit pattern sequence…";
-    dialog("Overwrite method")
+    opts[methods.size()] = Str.t(R.string.custom_random_passes);
+    opts[methods.size() + 1] = Str.t(R.string.design_an_explicit_pattern_sequence);
+    dialog(Str.t(R.string.overwrite_method))
         .setItems(
             opts,
             (dlg, n) -> {
               if (n == methods.size() + 1) {
                 EditText pattern = input("FF,00,R", false);
-                dialog("Explicit overwrite sequence")
+                dialog(Str.t(R.string.explicit_overwrite_sequence))
                     .setMessage(
-                        "Enter comma-separated passes. R means random; FF is a repeated byte;"
-                            + " 924924 is a repeated three-byte pattern. Up to 50 passes. This does"
-                            + " not grant standards certification or extra access to flash cells.")
+                        Str.t(R.string.enter_comma_separated_passes_r_means))
                     .setView(pattern)
                     .setPositiveButton(
-                        "Choose",
+                        Str.t(R.string.choose),
                         (a, b) -> {
                           try {
                             String id = Patterns.parseSequence(pattern.getText().toString()).id;
@@ -1215,20 +1221,20 @@ public final class MainActivity extends Activity {
                             if (defaults) saveSetting("defaultMethod", id);
                             render();
                           } catch (Exception e) {
-                            toast(e.getMessage());
+                            toast(Words.show(e.getMessage()));
                           }
                         })
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(Str.t(R.string.cancel), null)
                     .show();
               } else if (n == methods.size()) {
                 EditText passes = input("1–50", false);
                 passes.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-                dialog("Custom random passes")
+                dialog(Str.t(R.string.custom_random_passes_2))
                     .setMessage(
-                        "Extra passes add writes. They do not overcome flash wear levelling.")
+                        Str.t(R.string.extra_passes_add_writes_they_do))
                     .setView(passes)
                     .setPositiveButton(
-                        "Choose",
+                        Str.t(R.string.choose),
                         (a, b) -> {
                           try {
                             String id =
@@ -1237,10 +1243,10 @@ public final class MainActivity extends Activity {
                             if (defaults) saveSetting("defaultMethod", id);
                             render();
                           } catch (Exception e) {
-                            toast("Enter a whole number from 1 to 50");
+                            toast(Str.t(R.string.enter_a_whole_number_from_1));
                           }
                         })
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(Str.t(R.string.cancel), null)
                     .show();
               } else {
                 method = methods.get(n).id;
@@ -1248,7 +1254,7 @@ public final class MainActivity extends Activity {
                 render();
               }
             })
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
@@ -1267,7 +1273,7 @@ public final class MainActivity extends Activity {
     try {
       startActivityForResult(i, PICK_FILES);
     } catch (Exception e) {
-      toast("No local document picker is available");
+      toast(Str.t(R.string.no_local_document_picker_is_available));
     }
   }
 
@@ -1283,7 +1289,7 @@ public final class MainActivity extends Activity {
     try {
       startActivityForResult(i, code);
     } catch (Exception e) {
-      toast("No folder picker is available");
+      toast(Str.t(R.string.no_folder_picker_is_available));
     }
   }
 
@@ -1295,9 +1301,7 @@ public final class MainActivity extends Activity {
   private boolean select(Storage.Item item) {
     if (selected.remove(item.ref) != null) return true;
     if (selected.size() >= Storage.MAX_FILES) {
-      toast(
-          String.format(
-              Locale.UK, "Only %,d items can be selected at once", Storage.MAX_FILES));
+      toast(Str.f(R.string.only_max_items, Str.n(Storage.MAX_FILES)));
       return false;
     }
     selected.put(item.ref, item);
@@ -1308,12 +1312,12 @@ public final class MainActivity extends Activity {
     if (busy || EraseService.isBusy()) {
       toast(
           busy
-              ? "Still checking the last selection"
-              : "Wait until the erase that is running has finished");
+              ? Str.t(R.string.still_checking_the_last_selection)
+              : Str.t(R.string.wait_until_the_erase_that_is));
       return;
     }
     if (selected.isEmpty()) {
-      toast("Select files first");
+      toast(Str.t(R.string.select_files_first));
       return;
     }
     List<Storage.Item> copy = new ArrayList<>(selected.values());
@@ -1321,7 +1325,10 @@ public final class MainActivity extends Activity {
       int fixed = 0;
       for (Storage.Item i : copy) if (i.readOnly) fixed++;
       if (fixed > 0) {
-        readOnlyMessage(fixed == 1 ? "One file" : fixed + " files");
+        readOnlyMessage(
+            fixed == 1
+                ? Str.t(R.string.read_only_one)
+                : Str.q(R.plurals.read_only_files, fixed, fixed));
         return;
       }
     }
@@ -1347,7 +1354,7 @@ public final class MainActivity extends Activity {
               if (!i.directory) {
                 if (i.size < 0 && !reviewMethod.equals("delete"))
                   throw new IOException(
-                      "One file has an unknown size. Overwrite cannot proceed safely.");
+                      Str.t(R.string.one_file_has_an_unknown_size));
                 count++;
                 bytes = Math.addExact(bytes, Math.max(0, i.size));
               }
@@ -1357,7 +1364,7 @@ public final class MainActivity extends Activity {
                 () -> {
                   busy = false;
                   if (!unlocked || stopped || ticket != generation || isFinishing()) {
-                    if (unlocked && !stopped) toast("Review the selection again when you are ready");
+                    if (unlocked && !stopped) toast(Str.t(R.string.review_the_selection_again_when_you));
                     if (route.equals("erase")) render();
                     return;
                   }
@@ -1376,8 +1383,10 @@ public final class MainActivity extends Activity {
                   if (route.equals("erase")) render();
                   if (!unlocked || stopped || ticket != generation || isFinishing()) return;
                   message(
-                      "Selection needs attention",
-                      e.getMessage() == null ? "Could not inspect selection" : e.getMessage());
+                      Str.t(R.string.selection_needs_attention),
+                      e.getMessage() == null
+                          ? Str.t(R.string.could_not_inspect_selection)
+                          : Words.show(e.getMessage()));
                 });
           }
         });
@@ -1386,22 +1395,18 @@ public final class MainActivity extends Activity {
   private void readOnlyMessage(String what) {
     if (isFinishing() || isDestroyed() || stopped) return;
     boolean allowed = Storage.broad(this);
-    dialog("Read-only from that list")
+    dialog(Str.t(R.string.read_only_from_that_list))
         .setMessage(
             what
-                + " came from a list that Android does not let apps write to, such as Recent or"
-                + " Images. IShred could delete it but not overwrite it first.\n\nTo overwrite it, "
-                + (allowed
-                    ? "choose it in Browse files instead."
-                    : "allow Storage access and choose it again. Or open the picker's menu, choose"
-                        + " your phone's storage and pick the file from its folder."))
+                + "\n\n"
+                + Str.t(allowed ? R.string.read_only_browse : R.string.read_only_allow))
         .setPositiveButton(
-            allowed ? "Browse files" : "Storage access",
+            allowed ? Str.t(R.string.browse_files) : Str.t(R.string.storage_access),
             (a, b) -> {
               if (allowed) browse(Environment.getExternalStorageDirectory(), "all");
               else broadAccess();
             })
-        .setNegativeButton("Not now", null)
+        .setNegativeButton(Str.t(R.string.not_now), null)
         .show();
   }
 
@@ -1413,29 +1418,18 @@ public final class MainActivity extends Activity {
     for (Storage.Item i : chosen) {
       any |= i.directory;
       if (i.directory && i.filter != null)
-        notes.add(
-            "You ticked “"
-                + i.name
-                + "” while only "
-                + i.filter
-                + " were showing. Everything in it will be erased, not only "
-                + i.filter
-                + ".");
+        notes.add(Str.f(byCategory(TICKED, i.filter), i.name));
     }
     for (Storage.Item i : items)
       if (i.directory) {
         if (i.localFile()) removed++;
         else kept++;
       }
-    if (any) notes.add("Chosen folders include all their sub-folders and hidden files.");
+    if (any) notes.add(Str.t(R.string.chosen_folders_include_all_their_sub));
     if (removed > 0)
-      notes.add(
-          (removed == 1 ? "1 folder" : removed + " folders")
-              + " will be deleted as well, once empty.");
+      notes.add(Str.q(R.plurals.note_folders_deleted, removed, removed));
     if (kept > 0)
-      notes.add(
-          (kept == 1 ? "1 folder" : kept + " folders")
-              + " chosen through Android's picker will be emptied but kept.");
+      notes.add(Str.q(R.plurals.note_folders_kept, kept, kept));
     return notes;
   }
 
@@ -1462,17 +1456,17 @@ public final class MainActivity extends Activity {
             String where = i.localFile() ? i.ref : Uri.decode(i.ref);
             t.setPadding(d(22), d(9), d(22), d(9));
             t.setText(
-                (i.directory ? "Folder: " : "")
-                    + i.name
-                    + (i.directory ? "" : " · " + size(i.size))
+                (i.directory
+                        ? Str.f(R.string.folder_named, i.name)
+                        : i.name + " · " + size(i.size))
                     + "\n"
                     + where);
             return t;
           }
         });
-    dialog(items.size() == 1 ? "1 item" : String.format(Locale.UK, "%,d items", items.size()))
+    dialog(Str.q(R.plurals.items_count, items.size(), Str.n(items.size())))
         .setView(list)
-        .setPositiveButton("Back to review", null)
+        .setPositiveButton(Str.t(R.string.back_to_review), null)
         .show();
   }
 
@@ -1485,12 +1479,12 @@ public final class MainActivity extends Activity {
         content,
         text(
             (job.freeSpace
-                    ? "Free-space best effort"
-                    : (count == 1 ? "1 file" : String.format(Locale.UK, "%,d files", count))
+                    ? Str.t(R.string.scope_free_space)
+                    : Str.q(R.plurals.files_count, (int) Math.min(count, Integer.MAX_VALUE), Str.n(count))
                         + " · "
                         + size(bytes))
                 + "\n"
-                + (job.freeSpace ? "Fresh random temporary data" : m.name),
+                + (job.freeSpace ? Str.t(R.string.fresh_random_temporary_data) : Words.show(m.name)),
             15,
             ink,
             true),
@@ -1502,24 +1496,24 @@ public final class MainActivity extends Activity {
     }
     if (!job.items.isEmpty()) {
       add(content, new Space(this), 12);
-      button(content, "Show every file", false, () -> showFiles(job.items));
+      button(content, Str.t(R.string.show_every_file), false, () -> showFiles(job.items));
     }
     add(
         content,
         text(
-            Storage.limitations()
-                + "\n\nThis operation cannot be undone. Stopping does not restore overwritten data.",
+            Str.f(R.string.this_operation_cannot_be_undone_stopping, Str.t(R.string.limitations)),
             13,
             muted,
             false),
         -2);
     CheckBox acknowledgement = new CheckBox(this);
     acknowledgement.setText(
-        "I have reviewed the selection and understand deletion is irreversible.");
+        Str.t(R.string.i_have_reviewed_the_selection_and));
     acknowledgement.setTextColor(ink);
     acknowledgement.setTextSize(13);
     add(content, acknowledgement, -2);
-    EditText typed = input("Type ERASE", false);
+    String eraseWord = Str.t(R.string.erase_word);
+    EditText typed = input(Str.f(R.string.type_word, eraseWord), false);
     boolean strong = count >= 100 || bytes >= 1024L * 1024 * 1024 || job.freeSpace;
     if (strong) {
       typed.setInputType(
@@ -1527,7 +1521,7 @@ public final class MainActivity extends Activity {
               | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
       add(content, typed, -2);
     }
-    TextView hold = text("Hold to erase · 1.5 seconds", 14, light ? Color.WHITE : 0xFF06261C, true);
+    TextView hold = text(Str.t(R.string.hold_to_erase_1_5_seconds), 14, light ? Color.WHITE : 0xFF06261C, true);
     hold.setGravity(Gravity.CENTER);
     hold.setPadding(d(12), d(18), d(12), d(18));
     hold.setBackground(Design.shape(accent, 16, this));
@@ -1535,17 +1529,17 @@ public final class MainActivity extends Activity {
     ScrollView container = new ScrollView(this);
     container.addView(content);
     AlertDialog dlg =
-        dialog("Review & confirm").setView(container).setNegativeButton("Cancel", null).create();
+        dialog(Str.t(R.string.review_confirm)).setView(container).setNegativeButton(Str.t(R.string.cancel), null).create();
     final boolean[] done = {false};
     Runnable fire =
         () -> {
           if (done[0] || !dlg.isShowing() || !unlocked || stopped) return;
           if (!acknowledgement.isChecked()
-              || (strong && !typed.getText().toString().trim().equals("ERASE"))) {
+              || (strong && !Words.typed(typed.getText(), R.string.erase_word, "ERASE"))) {
             toast(
                 strong
-                    ? "Tick the acknowledgement and type ERASE"
-                    : "Tick the acknowledgement first");
+                    ? Str.f(R.string.tick_and_type, eraseWord)
+                    : Str.t(R.string.tick_the_acknowledgement_first));
             return;
           }
           done[0] = true;
@@ -1555,7 +1549,7 @@ public final class MainActivity extends Activity {
     hold.setOnTouchListener(
         (v, event) -> {
           if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            hold.setText("Keep holding…");
+            hold.setText(Str.t(R.string.keep_holding));
             handler.postDelayed(fire, 1500);
             return true;
           }
@@ -1564,7 +1558,7 @@ public final class MainActivity extends Activity {
               || event.getActionMasked() == MotionEvent.ACTION_UP
               || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
             handler.removeCallbacks(fire);
-            hold.setText("Hold to erase · 1.5 seconds");
+            hold.setText(Str.t(R.string.hold_to_erase_1_5_seconds));
             return true;
           }
           if (event.getActionMasked() == MotionEvent.ACTION_MOVE
@@ -1573,7 +1567,7 @@ public final class MainActivity extends Activity {
                   || event.getX() > v.getWidth()
                   || event.getY() > v.getHeight())) {
             handler.removeCallbacks(fire);
-            hold.setText("Hold to erase · 1.5 seconds");
+            hold.setText(Str.t(R.string.hold_to_erase_1_5_seconds));
             return true;
           }
           return true;
@@ -1588,8 +1582,7 @@ public final class MainActivity extends Activity {
     hold.setFocusable(true);
     hold.setAccessibilityDelegate(BUTTON);
     hold.setContentDescription(
-        "Hold for one and a half seconds to erase. With a keyboard, switch or screen reader, long"
-            + " press.");
+        Str.t(R.string.hold_for_one_and_a_half));
     dlg.setOnDismissListener(
         v -> {
           handler.removeCallbacks(fire);
@@ -1609,8 +1602,8 @@ public final class MainActivity extends Activity {
     if (!EraseService.stage(job)) {
       toast(
           EraseService.isBusy()
-              ? "An operation is already running"
-              : "IShred is tidying up. Try again in a moment.");
+              ? Str.t(R.string.an_operation_is_already_running)
+              : Str.t(R.string.ishred_is_tidying_up_try_again));
       return;
     }
     notifications();
@@ -1625,23 +1618,22 @@ public final class MainActivity extends Activity {
           250);
     } catch (Exception e) {
       EraseService.unstage();
-      message("Could not start", "Keep IShred open and try again. No erasure was started.");
+      message(Str.t(R.string.stage_not_started), Str.t(R.string.keep_ishred_open_and_try_again));
     }
   }
 
   private void progressScreen() {
     showingRun = true;
     progressWasBusy = EraseService.isBusy();
-    caption("LOCAL PROCESSING");
+    caption(Str.t(R.string.local_processing));
     title(
-        EraseService.isBusy() ? "Erasure in progress" : "Session finished",
+        EraseService.isBusy() ? Str.t(R.string.erasure_in_progress) : Str.t(R.string.session_finished),
         EraseService.isBusy()
-            ? "You can leave this screen. Processing continues with an Android foreground"
-                + " notification."
-            : "Review the operation record for its actual result.");
+            ? Str.t(R.string.you_can_leave_this_screen_processing)
+            : Str.t(R.string.review_the_operation_record_for_its));
     ring = new Design.Ring(this, accent);
     add(body, ring, 250);
-    progressStatus = text(EraseService.stage, 19, ink, true);
+    progressStatus = text(Words.show(EraseService.stage), 19, ink, true);
     progressStatus.setGravity(Gravity.CENTER);
     add(body, progressStatus, -2);
     gap(16);
@@ -1652,25 +1644,23 @@ public final class MainActivity extends Activity {
     if (EraseService.isBusy())
       button(
           body,
-          "Stop erasure",
+          Str.t(R.string.stop_erasure),
           false,
           () ->
-              dialog("Stop erasure?")
+              dialog(Str.t(R.string.stop_erasure_2))
                   .setMessage(
-                      "Completed overwrites cannot be undone. The current file may already be"
-                          + " partly overwritten.")
-                  .setPositiveButton("Stop", (a, b) -> EraseService.cancel = true)
-                  .setNegativeButton("Continue", null)
+                      Str.t(R.string.completed_overwrites_cannot_be_undone_the))
+                  .setPositiveButton(Str.t(R.string.notice_stop), (a, b) -> EraseService.cancel = true)
+                  .setNegativeButton(Str.t(R.string.continue_erasing), null)
                   .show());
     else {
       JSONObject last = EraseService.lastReport;
-      if (last != null) button(body, "View operation report", true, () -> reportDetail(last));
-      button(body, "Choose more files", false, () -> go("erase"));
+      if (last != null) button(body, Str.t(R.string.view_operation_report), true, () -> reportDetail(last));
+      button(body, Str.t(R.string.choose_more_files), false, () -> go("erase"));
     }
     notice(
-        "Shared platform limits",
-        "All eraser apps with equivalent Android access face the same flash and permission limits."
-            + " Read-back compares accessible bytes, not every physical flash cell.");
+        Str.t(R.string.shared_platform_limits),
+        Str.t(R.string.all_eraser_apps_with_equivalent_android));
     updateProgress();
   }
 
@@ -1696,29 +1686,29 @@ public final class MainActivity extends Activity {
             : EraseService.total > 0
                 ? (float) (EraseService.processed / (double) EraseService.total)
                 : 0);
-    progressStatus.setText(EraseService.stage);
+    progressStatus.setText(Words.show(EraseService.stage));
     long seconds = EraseService.elapsedSeconds();
     String info =
         EraseService.counts()
             + "\n"
-            + size(EraseService.written)
-            + " written · "
-            + String.format(Locale.UK, "%02d:%02d", seconds / 60, seconds % 60);
+            + Str.f(
+                R.string.written_time,
+                size(EraseService.written),
+                String.format(Locale.UK, "%02d:%02d", seconds / 60, seconds % 60));
     if (EraseService.passes > 0)
-      info += "\nPass " + EraseService.pass + " of " + EraseService.passes;
-    if (!EraseService.failure.isEmpty()) info += "\n" + EraseService.failure;
+      info += "\n" + Str.f(R.string.pass_of, EraseService.pass, EraseService.passes);
+    if (!EraseService.failure.isEmpty()) info += "\n" + Words.reason(EraseService.failure);
     progressDetail.setText(info);
   }
 
   private void browse(File folder, String filter) {
     if (!Storage.broad(this)) {
-      dialog("Choose storage access")
+      dialog(Str.t(R.string.choose_storage_access))
           .setMessage(
-              "Use the Android picker for selected files, or optionally allow shared-storage"
-                  + " browsing. Neither option gives IShred access to other apps’ private data.")
-          .setPositiveButton("Storage access", (a, b) -> broadAccess())
-          .setNeutralButton("Choose files", (a, b) -> pickFiles("*/*"))
-          .setNegativeButton("Cancel", null)
+              Str.t(R.string.use_the_android_picker_for_selected))
+          .setPositiveButton(Str.t(R.string.storage_access), (a, b) -> broadAccess())
+          .setNeutralButton(Str.t(R.string.choose_files), (a, b) -> pickFiles("*/*"))
+          .setNegativeButton(Str.t(R.string.cancel), null)
           .show();
       return;
     }
@@ -1747,7 +1737,7 @@ public final class MainActivity extends Activity {
       try {
         startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
       } catch (Exception none) {
-        toast("Open Android Settings → Special app access → All files access");
+        toast(Str.t(R.string.open_android_settings_special_app_access));
       }
     }
   }
@@ -1766,8 +1756,8 @@ public final class MainActivity extends Activity {
             if (raw == null)
               throw new IOException(
                   folder.exists()
-                      ? "Cannot read this folder. Check shared-storage permission."
-                      : "There is no “" + folder.getName() + "” folder on this storage.");
+                      ? Str.t(R.string.cannot_read_this_folder_check_shared)
+                      : Str.f(R.string.there_is_no_folder_on_this, folder.getName()));
             for (File f : raw) {
               if (ticket != listingTicket) return;
               try {
@@ -1777,7 +1767,7 @@ public final class MainActivity extends Activity {
               }
             }
           } catch (Exception e) {
-            error = e.getMessage();
+            error = Words.show(e.getMessage());
           }
           final String problem = error;
           handler.post(
@@ -1788,7 +1778,7 @@ public final class MainActivity extends Activity {
                 listing.addAll(files);
                 if (!route.equals("browser")) return;
                 render();
-                if (problem != null && unlocked) message("Folder unavailable", problem);
+                if (problem != null && unlocked) message(Str.t(R.string.folder_unavailable), problem);
               });
         });
   }
@@ -1798,26 +1788,42 @@ public final class MainActivity extends Activity {
   private static final String[] CATEGORIES = {
     "all", "images", "camera", "video", "audio", "documents"
   };
-  private static final String[] CATEGORY_NAMES = {
-    "all file types", "photos", "photos and videos", "videos", "audio files", "documents"
+  private static final int[] TICKED = {
+    0,
+    R.string.ticked_photos,
+    R.string.ticked_camera,
+    R.string.ticked_videos,
+    R.string.ticked_audio,
+    R.string.ticked_documents
+  };
+  private static final int[] SHOWING = {
+    0,
+    R.string.showing_photos,
+    R.string.showing_camera,
+    R.string.showing_videos,
+    R.string.showing_audio,
+    R.string.showing_documents
   };
 
   /** What the browser is limited to, or null when it shows every type of file. */
   private String filterName() {
-    int n = Arrays.asList(CATEGORIES).indexOf(category);
-    return n > 0 ? CATEGORY_NAMES[n] : null;
+    return Arrays.asList(CATEGORIES).indexOf(category) > 0 ? category : null;
+  }
+
+  private static int byCategory(int[] words, String name) {
+    return words[Arrays.asList(CATEGORIES).indexOf(name)];
   }
 
   private LinearLayout fileRows;
 
   private void browserScreen() {
-    caption("FILES STAY IN PLACE");
+    caption(Str.t(R.string.files_stay_in_place));
     title(
-        "Browse files", browser == null ? "Select a storage location" : browser.getAbsolutePath());
+        Str.t(R.string.browse_files), browser == null ? Str.t(R.string.select_a_storage_location) : browser.getAbsolutePath());
     if (browser == null) {
       button(
           body,
-          "Internal shared storage",
+          Str.t(R.string.internal_shared_storage),
           true,
           () -> browse(Environment.getExternalStorageDirectory(), "all"));
       return;
@@ -1825,31 +1831,31 @@ public final class MainActivity extends Activity {
     LinearLayout actions = row();
     TextView up =
         link(
-            "‹ Parent",
+            Str.t(R.string.parent),
             () -> {
               File parent = browser.getParentFile();
               File primary = Environment.getExternalStorageDirectory();
               if (parent != null
                   && !browser.equals(primary)
                   && !browser.getPath().matches("/storage/[^/]+")) browse(parent, category);
-              else toast("Choose another storage volume from Tools");
+              else toast(Str.t(R.string.choose_another_storage_volume_from_tools));
             });
     actions.addView(up, new LinearLayout.LayoutParams(0, -2, 1));
-    actions.addView(link("Protect", () -> protect(browser)));
-    actions.addView(link("Sort / filter", () -> browserOptions()));
+    actions.addView(link(Str.t(R.string.protect), () -> protect(browser)));
+    actions.addView(link(Str.t(R.string.sort_filter), () -> browserOptions()));
     add(body, actions, -2);
     String filter = filterName();
     if (filter != null)
       add(
           body,
           link(
-              "Showing only " + filter + ". Tap to show everything.",
+              Str.t(byCategory(SHOWING, filter)),
               () -> {
                 category = "all";
                 render();
               }),
           -2);
-    EditText search = input("Search this folder", false);
+    EditText search = input(Str.t(R.string.search_this_folder), false);
     search.setText(query);
     add(body, search, -2);
     gap(12);
@@ -1880,7 +1886,7 @@ public final class MainActivity extends Activity {
   private void showCount() {
     if (reviewButton != null)
       reviewButton.setText(
-          String.format(Locale.UK, "Review selection · %,d selected", selected.size()));
+          Str.q(R.plurals.review_selected, selected.size(), Str.n(selected.size())));
   }
 
   /** Selects every file that matches the search and filter, not only the rows drawn. */
@@ -1895,11 +1901,9 @@ public final class MainActivity extends Activity {
       }
       if (kept > 0)
         toast(
-            kept == 1
-                ? "1 protected file was left out"
-                : String.format(Locale.UK, "%,d protected files were left out", kept));
+            Str.q(R.plurals.protected_left_out, kept, Str.n(kept)));
     } catch (Exception e) {
-      toast("Cannot select these files");
+      toast(Str.t(R.string.cannot_select_these_files));
     }
     render();
   }
@@ -1987,9 +1991,7 @@ public final class MainActivity extends Activity {
     for (Storage.Item i : show) if (!i.directory) files++;
     if (selectAll != null) {
       selectAll.setText(
-          files == 1
-              ? "Select the 1 matching file"
-              : String.format(Locale.UK, "Select all %,d matching files", files));
+          Str.q(R.plurals.select_matching, files, Str.n(files)));
       selectAll.setVisibility(files > 0 ? View.VISIBLE : View.GONE);
     }
     if (show.isEmpty()) {
@@ -1997,10 +1999,10 @@ public final class MainActivity extends Activity {
           fileRows,
           text(
               loading
-                  ? "Loading this folder…"
+                  ? Str.t(R.string.loading_this_folder)
                   : listing.isEmpty()
-                      ? "This folder is empty, or Android does not let apps see inside it."
-                      : "No matching items.",
+                      ? Str.t(R.string.this_folder_is_empty_or_android)
+                      : Str.t(R.string.no_matching_items),
               14,
               muted,
               false),
@@ -2013,10 +2015,7 @@ public final class MainActivity extends Activity {
         add(
             fileRows,
             text(
-                String.format(
-                    Locale.UK,
-                    "Showing the first 300 of %,d. Search or sort to see the others.",
-                    show.size()),
+                Str.f(R.string.showing_first, Str.n(show.size())),
                 12,
                 muted,
                 false),
@@ -2037,13 +2036,13 @@ public final class MainActivity extends Activity {
       words.setPadding(d(12), 0, 0, 0);
       TextView name = text(i.name, 14, ink, true);
       add(words, name, -2);
-      String detail = i.directory ? "Folder · tap to open" : size(i.size);
+      String detail = i.directory ? Str.t(R.string.folder_tap_to_open) : size(i.size);
       if (state.s("layout", "cards").equals("detailed"))
         detail += "\n" + Reports.date(i.modified * 1000);
       add(words, text(detail, 11, muted, false), -2);
       r.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
       CheckBox box = new CheckBox(this);
-      box.setContentDescription("Select " + i.name);
+      box.setContentDescription(Str.f(R.string.select, i.name));
       box.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
       box.setChecked(selected(i.ref));
       r.addView(box, new LinearLayout.LayoutParams(d(48), d(48)));
@@ -2051,7 +2050,7 @@ public final class MainActivity extends Activity {
           (v, yes) -> {
             try {
               if (yes && Storage.protectedPath(this, new File(i.ref))) {
-                toast("This folder is protected");
+                toast(Str.t(R.string.this_folder_is_protected));
                 box.setChecked(false);
                 return;
               }
@@ -2061,7 +2060,7 @@ public final class MainActivity extends Activity {
               showCount();
             } catch (Exception e) {
               box.setChecked(false);
-              toast("Cannot select this item");
+              toast(Str.t(R.string.cannot_select_this_item));
             }
           });
       r.setOnClickListener(
@@ -2082,18 +2081,18 @@ public final class MainActivity extends Activity {
 
   private void browserOptions() {
     String[] options = {
-      "Name A–Z",
-      "Largest first",
-      "Newest first",
-      "All file types",
-      "Photos",
-      "Photos and videos",
-      "Videos",
-      "Audio",
-      "Documents",
-      "Refresh folder"
+      Str.t(R.string.name_a_z),
+      Str.t(R.string.largest_first),
+      Str.t(R.string.newest_first),
+      Str.t(R.string.all_file_types),
+      Str.t(R.string.photos),
+      Str.t(R.string.photos_and_videos),
+      Str.t(R.string.videos),
+      Str.t(R.string.audio),
+      Str.t(R.string.documents),
+      Str.t(R.string.refresh_folder)
     };
-    dialog("Browse options")
+    dialog(Str.t(R.string.browse_options))
         .setItems(
             options,
             (a, n) -> {
@@ -2102,21 +2101,21 @@ public final class MainActivity extends Activity {
               else loadListing();
               render();
             })
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
   private void mediaMenu() {
     String[] options = {
-      "Photos · Pictures",
-      "Camera files · DCIM",
-      "Videos · Movies",
-      "Audio · Music",
-      "Documents",
-      "Downloads",
-      "Accessible thumbnail folders"
+      Str.t(R.string.photos_pictures),
+      Str.t(R.string.camera_files_dcim),
+      Str.t(R.string.videos_movies),
+      Str.t(R.string.audio_music),
+      Str.t(R.string.documents),
+      Str.t(R.string.downloads),
+      Str.t(R.string.accessible_thumbnail_folders)
     };
-    dialog("Media categories")
+    dialog(Str.t(R.string.media_categories))
         .setItems(
             options,
             (a, n) -> {
@@ -2133,15 +2132,14 @@ public final class MainActivity extends Activity {
               }
               browse(new File(Environment.getExternalStorageDirectory(), dirs[n]), filters[n]);
             })
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
   /** Opens a thumbnail folder that exists, without changing the hidden-files setting. */
   private void thumbnailMenu() {
     String about =
-        "Android may recreate thumbnails. Other apps’ private caches cannot be accessed by any app"
-            + " with the same permissions.";
+        Str.t(R.string.android_may_recreate_thumbnails_other_apps);
     if (!Storage.broad(this)) {
       browse(Environment.getExternalStorageDirectory(), "all");
       return;
@@ -2152,76 +2150,76 @@ public final class MainActivity extends Activity {
       if (f.isDirectory()) found.add(f);
     }
     if (found.isEmpty()) {
-      message("No thumbnail folders", "There are none that IShred can open. " + about);
+      message(Str.t(R.string.no_thumbnail_folders), Str.f(R.string.there_are_none_that_ishred_can, about));
       return;
     }
     String[] names = new String[found.size()];
     for (int n = 0; n < names.length; n++)
-      names[n] = found.get(n).getParentFile().getName() + " thumbnails";
-    dialog("Thumbnail folders")
+      names[n] = Str.f(R.string.thumbnails, found.get(n).getParentFile().getName());
+    dialog(Str.t(R.string.thumbnail_folders))
         .setItems(
             names,
             (a, n) -> {
               browse(found.get(n), "thumbnails");
               toast(about);
             })
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
   private void toolsScreen() {
-    caption("MORE CONTROL");
-    title("Privacy tools", "Review first. Choose precisely. Erase intentionally.");
+    caption(Str.t(R.string.more_control));
+    title(Str.t(R.string.privacy_tools), Str.t(R.string.review_first_choose_precisely_erase_intentionall));
     action(
         "media",
-        "Media categories",
-        "Photos, video, audio, documents and downloads",
+        Str.t(R.string.media_categories),
+        Str.t(R.string.photos_video_audio_documents_and_downloads),
         () -> mediaMenu());
     action(
         "folder",
-        "Messaging attachments",
-        "Accessible WhatsApp and Telegram media",
+        Str.t(R.string.messaging_attachments),
+        Str.t(R.string.accessible_whatsapp_and_telegram_media),
         () -> messaging());
     action(
         "storage",
-        "SD cards & USB storage",
-        "Browse an available volume or use the system picker",
+        Str.t(R.string.sd_cards_usb_storage),
+        Str.t(R.string.browse_an_available_volume_or_use),
         () -> volumes());
     action(
         "search",
-        "Find duplicate files",
-        "SHA-256 comparison · shows which copy stays",
+        Str.t(R.string.find_duplicate_files),
+        Str.t(R.string.sha_256_comparison_shows_which_copy),
         () -> analysisMenu(true));
     action(
         "file",
-        "Review large files",
-        "Find larger files in a chosen location",
+        Str.t(R.string.review_large_files),
+        Str.t(R.string.find_larger_files_in_a_chosen),
         () -> analysisMenu(false));
     action(
         "storage",
-        "Free-space overwrite",
-        "Advanced best-effort tool with reserved free space",
+        Str.t(R.string.stage_free_space),
+        Str.t(R.string.advanced_best_effort_tool_with_reserved),
         () -> freeSpaceMenu());
     action(
         "shield",
-        "Protected folders",
-        "Exclude important locations from erasure",
+        Str.t(R.string.protected_folders),
+        Str.t(R.string.exclude_important_locations_from_erasure),
         () -> go("protected"));
     action(
-        "check", "Saved presets", "Save method and scope for another review", () -> go("presets"));
-    action("file", "Contacts", "Explicit selection · provider deletion only", () -> contacts());
+        "check", Str.t(R.string.saved_presets), Str.t(R.string.save_method_and_scope_for_another), () -> go("presets"));
+    action("file", Str.t(R.string.contacts), Str.t(R.string.explicit_selection_provider_deletion_only), () -> contacts());
     action(
         "lock",
-        "Clear current clipboard",
-        "Does not erase keyboard history or other apps’ copies",
+        Str.t(R.string.clear_current_clipboard),
+        Str.t(R.string.does_not_erase_keyboard_history_or),
         () -> clearClipboard());
     action(
         "storage",
-        "Remove leftover temporary data",
-        "Only IShred’s own free-space working data",
+        Str.t(R.string.remove_leftover_temporary_data),
+        Str.t(R.string.only_ishreds_own_free_space_working),
         () -> {
           if (EraseService.isBusy()) {
-            toast("Wait until the active operation ends");
+            toast(Str.t(R.string.wait_until_the_active_operation_ends));
             return;
           }
           worker.execute(
@@ -2230,21 +2228,19 @@ public final class MainActivity extends Activity {
                 handler.post(
                     () ->
                         message(
-                            "Temporary cleanup",
+                            Str.t(R.string.temporary_cleanup),
                             n < 0
-                                ? "An operation is running"
-                                : size(n)
-                                    + " of IShred temporary data removed. No original files were"
-                                    + " processed."));
+                                ? Str.t(R.string.an_operation_is_running)
+                                : Str.f(R.string.of_ishred_temporary_data_removed_no, size(n))));
               });
         });
-    action("settings", "Settings", "Appearance, locking and privacy", () -> go("settings"));
-    action("info", "Help & storage limits", "Included offline", () -> go("help"));
+    action("settings", Str.t(R.string.settings), Str.t(R.string.appearance_locking_and_privacy), () -> go("settings"));
+    action("info", Str.t(R.string.help_storage_limits), Str.t(R.string.included_offline), () -> go("help"));
   }
 
   private void messaging() {
-    String[] options = {"WhatsApp media", "Telegram media", "Choose a local attachment folder"};
-    dialog("Messaging attachments")
+    String[] options = {Str.t(R.string.whatsapp_media), Str.t(R.string.telegram_media), Str.t(R.string.choose_a_local_attachment_folder)};
+    dialog(Str.t(R.string.messaging_attachments))
         .setMessage(null)
         .setItems(
             options,
@@ -2255,9 +2251,8 @@ public final class MainActivity extends Activity {
               }
               if (!Storage.broad(this)) {
                 message(
-                    "Choose accessible media",
-                    "Use Select folder to choose a local messaging attachment folder. Private chat"
-                        + " databases and remote backups remain outside IShred’s access.");
+                    Str.t(R.string.choose_accessible_media),
+                    Str.t(R.string.use_select_folder_to_choose_a));
                 pickFolder(PICK_FOLDER);
                 return;
               }
@@ -2270,14 +2265,13 @@ public final class MainActivity extends Activity {
                 folder = n == 0 ? new File(root, "WhatsApp/Media") : new File(root, "Telegram");
               if (!folder.exists()) {
                 message(
-                    "Folder not found",
-                    "Choose the locally accessible media folder using Select folder. No private"
-                        + " messaging data can be accessed.");
+                    Str.t(R.string.folder_not_found),
+                    Str.t(R.string.choose_the_locally_accessible_media_folder));
                 return;
               }
               browse(folder, "all");
             })
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
@@ -2295,28 +2289,28 @@ public final class MainActivity extends Activity {
     }
     String[] options = new String[roots.size() + 1];
     for (int n = 0; n < roots.size(); n++)
-      options[n] = n == 0 ? "Internal shared storage" : roots.get(n).getAbsolutePath();
-    options[options.length - 1] = "Choose SD/USB folder with Android picker";
-    dialog("Storage volumes")
+      options[n] = n == 0 ? Str.t(R.string.internal_shared_storage) : roots.get(n).getAbsolutePath();
+    options[options.length - 1] = Str.t(R.string.choose_sd_usb_folder_with_android);
+    dialog(Str.t(R.string.storage_volumes))
         .setItems(
             options,
             (a, n) -> {
               if (n == roots.size()) pickFolder(PICK_FOLDER);
               else browse(roots.get(n), "all");
             })
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
   private void freeSpaceMenu() {
     if (EraseService.isBusy()) {
-      toast("An operation is running");
+      toast(Str.t(R.string.an_operation_is_running));
       return;
     }
     List<File> available = new ArrayList<>();
     for (File f : getExternalFilesDirs(null)) if (f != null) available.add(f);
     if (available.isEmpty()) {
-      message("No writable volume", "Android has not exposed a suitable app working area.");
+      message(Str.t(R.string.no_writable_volume), Str.t(R.string.android_has_not_exposed_a_suitable));
       return;
     }
     String[] names = new String[available.size()];
@@ -2324,9 +2318,8 @@ public final class MainActivity extends Activity {
       names[n] =
           available.get(n).getAbsolutePath().split("/Android/")[0]
               + " · "
-              + size(available.get(n).getUsableSpace())
-              + " free";
-    dialog("Free-space best effort")
+              + Str.f(R.string.free, size(available.get(n).getUsableSpace()));
+    dialog(Str.t(R.string.scope_free_space))
         .setItems(
             names,
             (a, n) -> {
@@ -2340,72 +2333,59 @@ public final class MainActivity extends Activity {
               job.reserve = reserve;
               messageFreeSpace(job, target);
             })
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
   private void messageFreeSpace(EraseService.Job job, File f) {
-    dialog("Before free-space overwrite")
+    dialog(Str.t(R.string.before_free_space_overwrite))
         .setMessage(
-            "IShred will write fresh random temporary data into its own working area on this"
-                + " volume, then remove it. It will leave at least "
-                + size(job.reserve)
-                + " free, subject to other apps using space.\n\n"
-                + "It does not access previously deleted files directly and cannot guarantee which"
-                + " physical flash cells are written. All apps with equivalent storage access face"
-                + " these limits.\n\n"
-                + "Keep the phone cool and sufficiently charged. This can take a long time and uses"
-                + " storage write cycles.")
+            Str.f(R.string.ishred_will_write_fresh_random_temporary, size(job.reserve)))
         .setPositiveButton(
-            "Review", (a, b) -> confirm(job, 0, Math.max(0, f.getUsableSpace() - job.reserve)))
-        .setNegativeButton("Cancel", null)
+            Str.t(R.string.review), (a, b) -> confirm(job, 0, Math.max(0, f.getUsableSpace() - job.reserve)))
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
   private void clearClipboard() {
-    dialog("Clear current clipboard?")
+    dialog(Str.t(R.string.clear_current_clipboard_2))
         .setMessage(
-            "Clear Android’s current clipboard item. Other apps and keyboards may retain separate"
-                + " copies or history.")
+            Str.t(R.string.clear_androids_current_clipboard_item_other))
         .setPositiveButton(
-            "Clear clipboard",
+            Str.t(R.string.clear_clipboard),
             (a, b) -> {
               ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
                   .clearPrimaryClip();
-              toast("Current clipboard cleared");
+              toast(Str.t(R.string.current_clipboard_cleared));
             })
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
   private void analysisMenu(boolean duplicates) {
     if (!Storage.broad(this)) {
       message(
-          "Shared-storage access needed",
-          "Enable optional shared-storage browsing to review duplicates and large files. You can"
-              + " still erase individually selected files without broad access.");
+          Str.t(R.string.shared_storage_access_needed),
+          Str.t(R.string.enable_optional_shared_storage_browsing_to));
       return;
     }
     if (busy) {
-      toast("A scan is already running");
+      toast(Str.t(R.string.a_scan_is_already_running));
       return;
     }
-    EditText path = input("Folder path", false);
+    EditText path = input(Str.t(R.string.folder_path), false);
     path.setText(
         (browser == null
                 ? new File(Environment.getExternalStorageDirectory(), "Download")
                 : browser)
             .getAbsolutePath());
-    dialog(duplicates ? "Find duplicates" : "Find large files")
+    dialog(duplicates ? Str.t(R.string.find_duplicates) : Str.t(R.string.find_large_files))
         .setMessage(
-            "Read file metadata"
-                + (duplicates ? " and compare SHA-256 hashes" : "")
-                + " in this folder and its subfolders. Nothing is deleted or selected"
-                + " automatically. Protected folders are skipped.")
+            Str.t(duplicates ? R.string.scan_about_duplicates : R.string.scan_about_large))
         .setView(path)
         .setPositiveButton(
-            "Scan", (a, b) -> scanFiles(new File(path.getText().toString()), duplicates))
-        .setNegativeButton("Cancel", null)
+            Str.t(R.string.scan), (a, b) -> scanFiles(new File(path.getText().toString()), duplicates))
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
   }
 
@@ -2438,11 +2418,11 @@ public final class MainActivity extends Activity {
     busy = true;
     Scan scan = new Scan(duplicates ? 1 : Scan.LARGE);
     ProgressDialog progress = new ProgressDialog(this);
-    progress.setTitle(duplicates ? "Comparing files" : "Reviewing file sizes");
-    progress.setMessage("Reading local files. Nothing is copied or deleted.");
+    progress.setTitle(duplicates ? Str.t(R.string.comparing_files) : Str.t(R.string.reviewing_file_sizes));
+    progress.setMessage(Str.t(R.string.reading_local_files_nothing_is_copied));
     progress.setIndeterminate(true);
     progress.setButton(
-        DialogInterface.BUTTON_NEGATIVE, "Cancel", (a, b) -> scan.cancelled.set(true));
+        DialogInterface.BUTTON_NEGATIVE, Str.t(R.string.cancel), (a, b) -> scan.cancelled.set(true));
     progress.setOnCancelListener(v -> scan.cancelled.set(true));
     hide(progress);
     ownedDialogs.add(progress);
@@ -2467,7 +2447,7 @@ public final class MainActivity extends Activity {
                   boolean userCancelled = scan.cancelled.get();
                   progress.dismiss();
                   if (userCancelled || stopped || isFinishing()) return;
-                  if (!unlocked) toast("Unlock and run the review again");
+                  if (!unlocked) toast(Str.t(R.string.unlock_and_run_the_review_again));
                   else reviewScan(scan, duplicates);
                 });
           } catch (Exception e) {
@@ -2477,12 +2457,12 @@ public final class MainActivity extends Activity {
                   progress.dismiss();
                   if (unlocked && !stopped && !isFinishing())
                     message(
-                        "Scan ended",
+                        Str.t(R.string.scan_ended),
                         e instanceof EraseCore.Cancelled
-                            ? "Cancelled. Nothing was selected or deleted."
+                            ? Str.t(R.string.cancelled_nothing_was_selected_or_deleted)
                             : e.getMessage() == null
-                                ? "Cannot read this location"
-                                : e.getMessage());
+                                ? Str.t(R.string.cannot_read_this_location)
+                                : Words.show(e.getMessage()));
                 });
           }
         });
@@ -2498,15 +2478,15 @@ public final class MainActivity extends Activity {
       // The top of internal storage can never be erased, but it can be looked through.
       File top = Environment.getExternalStorageDirectory().getCanonicalFile();
       if (!folder.equals(top) && protection.covers(folder.getPath()))
-        throw new IOException("This folder is protected, so it is not scanned.");
+        throw new IOException(Str.t(R.string.this_folder_is_protected_so_it));
     }
     File[] children = folder.listFiles();
     if (children == null) {
       if (depth == 0)
         throw new IOException(
             folder.exists()
-                ? "Cannot read this folder. Check shared-storage permission."
-                : "There is no folder at " + folder.getPath());
+                ? Str.t(R.string.cannot_read_this_folder_check_shared)
+                : Str.f(R.string.there_is_no_folder_at, folder.getPath()));
       scan.unreadable++;
       return;
     }
@@ -2582,25 +2562,17 @@ public final class MainActivity extends Activity {
     List<Match> results = scan.matches;
     String left =
         (scan.unreadable > 0
-                ? "\n\n"
-                    + (scan.unreadable == 1
-                        ? "1 file or folder"
-                        : scan.unreadable + " files or folders")
-                    + " could not be read or changed during the scan, and were left out."
+                ? "\n\n" + Str.q(R.plurals.scan_unreadable, scan.unreadable, scan.unreadable)
                 : "")
             + (scan.cutShort
-                ? String.format(
-                    Locale.UK,
-                    "\n\nThe scan stopped at %,d files, so some were not looked at. Choose a"
-                        + " smaller folder to check the rest.",
-                    Scan.MOST)
+                ? "\n\n" + Str.f(R.string.scan_cut_short, Str.n(Scan.MOST))
                 : "");
     if (results.isEmpty()) {
       message(
-          duplicates ? "No duplicates found" : "No large files found",
+          duplicates ? Str.t(R.string.no_duplicates_found) : Str.t(R.string.no_large_files_found),
           (duplicates
-                  ? "No two files here have the same contents. Protected folders were skipped."
-                  : "No file here is 25 MiB or larger. Protected folders were skipped.")
+                  ? Str.t(R.string.no_two_files_here_have_the)
+                  : Str.t(R.string.no_file_here_is_25_mib))
               + left);
       return;
     }
@@ -2610,18 +2582,17 @@ public final class MainActivity extends Activity {
     for (int n = 0; n < count; n++) {
       Match m = results.get(n);
       labels[n] =
-          m.item.ref + "\n" + size(m.item.size) + (m.kept == null ? "" : "\nStays: " + m.kept.ref);
+          m.item.ref + "\n" + size(m.item.size) + (m.kept == null ? "" : "\n" + Str.f(R.string.stays, m.kept.ref));
     }
-    String heading = duplicates ? "Duplicate copies" : "Files of 25 MiB or more";
+    String heading = duplicates ? Str.t(R.string.duplicate_copies) : Str.t(R.string.files_of_25_mib_or_more);
     AlertDialog dlg =
         dialog(
                 results.size() > count
-                    ? heading
-                        + String.format(Locale.UK, " · first %d of %,d", count, results.size())
+                    ? Str.f(R.string.first_of, heading, count, Str.n(results.size()))
                     : heading + " · " + count)
             .setMultiChoiceItems(labels, checked, (a, n, yes) -> checked[n] = yes)
             .setPositiveButton(
-                "Add selected",
+                Str.t(R.string.add_selected),
                 (a, b) -> {
                   for (int n = 0; n < count; n++) {
                     Storage.Item i = results.get(n).item;
@@ -2629,8 +2600,8 @@ public final class MainActivity extends Activity {
                   }
                   go("erase");
                 })
-            .setNeutralButton("About results", null)
-            .setNegativeButton("Cancel", null)
+            .setNeutralButton(Str.t(R.string.about_results), null)
+            .setNegativeButton(Str.t(R.string.cancel), null)
             .create();
     // Set after showing, so that reading the explanation does not close the results.
     dlg.setOnShowListener(
@@ -2639,13 +2610,10 @@ public final class MainActivity extends Activity {
                 .setOnClickListener(
                     w ->
                         message(
-                            "About these results",
+                            Str.t(R.string.about_these_results),
                             (duplicates
-                                    ? "Each file listed has the same size and SHA-256 as the one"
-                                        + " shown after “Stays”. That copy is not in the list, so"
-                                        + " it cannot be ticked here. Check both paths before"
-                                        + " choosing."
-                                    : "Largest first. Nothing was deleted.")
+                                    ? Str.t(R.string.each_file_listed_has_the_same)
+                                    : Str.t(R.string.largest_first_nothing_was_deleted))
                                 + left)));
     dlg.show();
   }
@@ -2656,17 +2624,15 @@ public final class MainActivity extends Activity {
       if (!f.isDirectory()) throw new IOException("Choose an existing folder");
       File top = Environment.getExternalStorageDirectory().getCanonicalFile();
       if (Storage.within(top.getPath(), f.getPath()) || f.getPath().matches("/storage/[^/]+"))
-        dialog("Protect everything on this storage?")
+        dialog(Str.t(R.string.protect_everything_on_this_storage))
             .setMessage(
-                "This is the whole of "
-                    + f.getPath()
-                    + ". Nothing on it could be erased until you remove the protection.")
-            .setPositiveButton("Protect it all", (a, b) -> addProtected(f))
-            .setNegativeButton("Cancel", null)
+                Str.f(R.string.this_is_the_whole_of_nothing, f.getPath()))
+            .setPositiveButton(Str.t(R.string.protect_it_all), (a, b) -> addProtected(f))
+            .setNegativeButton(Str.t(R.string.cancel), null)
             .show();
       else addProtected(f);
     } catch (Exception e) {
-      toast("Choose an existing local folder");
+      toast(Str.t(R.string.choose_an_existing_local_folder));
     }
   }
 
@@ -2674,7 +2640,7 @@ public final class MainActivity extends Activity {
     JSONArray list = state.array("protected");
     for (int i = 0; i < list.length(); i++)
       if (Storage.within(f.getPath(), list.optString(i))) {
-        toast("That folder is already protected");
+        toast(Str.t(R.string.that_folder_is_already_protected));
         return;
       }
     list.put(f.getPath());
@@ -2686,22 +2652,20 @@ public final class MainActivity extends Activity {
         dropped++;
       }
     toast(
-        "“"
-            + f.getName()
-            + "” is protected"
-            + (dropped > 0 ? ". " + dropped + " selected items inside it were taken out." : ""));
+        dropped > 0
+            ? Str.q(R.plurals.is_protected_dropped, dropped, f.getName(), dropped)
+            : Str.f(R.string.is_protected, f.getName()));
     go("protected");
   }
 
   private void protectedScreen() {
-    caption("GUARD IMPORTANT LOCATIONS");
+    caption(Str.t(R.string.guard_important_locations));
     title(
-        "Protected folders",
-        "These locations are excluded from erasure and folder scans. Android system and private app"
-            + " locations are protected automatically.");
+        Str.t(R.string.protected_folders),
+        Str.t(R.string.these_locations_are_excluded_from_erasure));
     button(
         body,
-        "Choose a folder to protect",
+        Str.t(R.string.choose_a_folder_to_protect),
         true,
         () -> {
           boolean allowed = Storage.broad(this);
@@ -2710,26 +2674,26 @@ public final class MainActivity extends Activity {
                   ? browser
                   : Environment.getExternalStorageDirectory(),
               "all");
-          if (allowed) toast("Open the folder, then tap Protect at the top of the list");
+          if (allowed) toast(Str.t(R.string.open_the_folder_then_tap_protect));
         });
     button(
         body,
-        "Type a folder path",
+        Str.t(R.string.type_a_folder_path),
         false,
         () -> {
           if (!Storage.broad(this)) {
             message(
-                "Storage access needed",
-                "Enable optional shared-storage browsing first, then enter a local folder path.");
+                Str.t(R.string.storage_access_needed),
+                Str.t(R.string.enable_optional_shared_storage_browsing_first));
             return;
           }
-          EditText path = input("Full local folder path", false);
+          EditText path = input(Str.t(R.string.full_local_folder_path), false);
           path.setText(Environment.getExternalStorageDirectory().getAbsolutePath() + "/");
           path.setSelection(path.getText().length());
-          dialog("Protect folder")
+          dialog(Str.t(R.string.protect_folder))
               .setView(path)
-              .setPositiveButton("Protect", (a, b) -> protect(new File(path.getText().toString())))
-              .setNegativeButton("Cancel", null)
+              .setPositiveButton(Str.t(R.string.protect), (a, b) -> protect(new File(path.getText().toString())))
+              .setNegativeButton(Str.t(R.string.cancel), null)
               .show();
         });
     JSONArray list = state.array("protected");
@@ -2740,12 +2704,11 @@ public final class MainActivity extends Activity {
           new File(list.optString(n)).getName(),
           list.optString(n),
           () ->
-              dialog("Remove folder protection?")
+              dialog(Str.t(R.string.remove_folder_protection))
                   .setMessage(
-                      "The folder can then be selected for erasure. Removing protection does not"
-                          + " delete anything.")
+                      Str.t(R.string.the_folder_can_then_be_selected))
                   .setPositiveButton(
-                      "Remove protection",
+                      Str.t(R.string.remove_protection),
                       (a, b) -> {
                         JSONArray out = new JSONArray();
                         for (int i = 0; i < list.length(); i++)
@@ -2753,44 +2716,42 @@ public final class MainActivity extends Activity {
                         saveSetting("protected", out);
                         render();
                       })
-                  .setNegativeButton("Keep protected", null)
+                  .setNegativeButton(Str.t(R.string.keep_protected), null)
                   .show());
     }
     if (list.length() == 0)
       notice(
-          "No custom protected folders",
-          "Use this for important work, family photos or backup locations. Protection applies when"
-              + " IShred can resolve a local path.");
+          Str.t(R.string.no_custom_protected_folders),
+          Str.t(R.string.use_this_for_important_work_family));
   }
 
   private void presetsScreen() {
-    caption("REPEATABLE · ALWAYS REVIEWED");
+    caption(Str.t(R.string.repeatable_always_reviewed));
     title(
-        "Saved presets",
-        "Presets store selection references and settings, never file contents. Each use requires a"
-            + " fresh review and confirmation.");
+        Str.t(R.string.saved_presets),
+        Str.t(R.string.presets_store_selection_references_and_settings));
     button(
         body,
-        "Save current selection as preset",
+        Str.t(R.string.save_current_selection_as_preset),
         true,
         () -> {
           if (selected.isEmpty()) {
-            toast("Select files or folders in Erase first");
+            toast(Str.t(R.string.select_files_or_folders_in_erase));
             return;
           }
-          EditText name = input("Preset name", false);
-          dialog("Save preset")
+          EditText name = input(Str.t(R.string.preset_name), false);
+          dialog(Str.t(R.string.save_preset))
               .setView(name)
               .setPositiveButton(
-                  "Save",
+                  Str.t(R.string.save),
                   (a, b) -> {
                     String label = name.getText().toString().trim();
                     if (label.isEmpty()) {
-                      toast("Enter a name");
+                      toast(Str.t(R.string.enter_a_name));
                       return;
                     }
                     if (state.array("presets").length() >= 20) {
-                      toast("Preset limit reached: 20");
+                      toast(Str.t(R.string.preset_limit_reached_20));
                       return;
                     }
                     JSONArray refs = new JSONArray();
@@ -2808,12 +2769,12 @@ public final class MainActivity extends Activity {
                           final boolean done = saved;
                           handler.post(
                               () -> {
-                                toast(done ? "Preset saved" : "Could not save preset");
+                                toast(done ? Str.t(R.string.preset_saved) : Str.t(R.string.could_not_save_preset));
                                 if (route.equals("presets")) render();
                               });
                         });
                   })
-              .setNegativeButton("Cancel", null)
+              .setNegativeButton(Str.t(R.string.cancel), null)
               .show();
         });
     JSONArray presets = state.array("presets");
@@ -2824,19 +2785,19 @@ public final class MainActivity extends Activity {
       action(
           "check",
           p.optString("name"),
-          Patterns.resolve(p.optString("method", "random")).name,
+          Words.show(Patterns.resolve(p.optString("method", "random")).name),
           () ->
               dialog(p.optString("name"))
                   .setItems(
-                      new String[] {"Load for review", "Delete preset"},
+                      new String[] {Str.t(R.string.load_for_review), Str.t(R.string.delete_preset)},
                       (a, choice) -> {
                         if (choice == 1) {
                           try {
                             state.deletePreset(index);
                           } catch (IllegalStateException e) {
                             message(
-                                "Could not delete the preset",
-                                "Check that the phone has free storage and try again.");
+                                Str.t(R.string.could_not_delete_the_preset),
+                                Str.t(R.string.check_that_the_phone_has_free_2));
                           }
                           tidyAccess();
                           render();
@@ -2846,13 +2807,11 @@ public final class MainActivity extends Activity {
     }
     if (presets.length() == 0)
       notice(
-          "No saved presets",
-          "Select a folder in Erase, then return here to save its location and method. Nothing is"
-              + " scheduled for deletion.");
+          Str.t(R.string.no_saved_presets),
+          Str.t(R.string.select_a_folder_in_erase_then));
     toggle(
-        "Weekly review reminder",
-        "A local reminder only. No automatic deletion. Reopen IShred after restarting your phone to"
-            + " restore reminders.",
+        Str.t(R.string.weekly_review_reminder),
+        Str.t(R.string.a_local_reminder_only_no_automatic),
         "reminders",
         false);
   }
@@ -2865,15 +2824,13 @@ public final class MainActivity extends Activity {
           handler.post(
               () -> {
                 if (!unlocked || stopped || isFinishing()) {
-                  toast("Unlock and load the preset again");
+                  toast(Str.t(R.string.unlock_and_load_the_preset_again));
                   return;
                 }
                 if (found.items.isEmpty()) {
                   message(
-                      "Nothing to load",
-                      "None of the places in this preset are there now. A folder that IShred has"
-                          + " emptied is deleted too, and the preset will work again once a folder"
-                          + " with the same name and place is back. Nothing was deleted.");
+                      Str.t(R.string.nothing_to_load),
+                      Str.t(R.string.none_of_the_places_in_this));
                   return;
                 }
                 selected.clear();
@@ -2883,9 +2840,8 @@ public final class MainActivity extends Activity {
                 go("erase");
                 if (found.missing > 0)
                   message(
-                      "Some places were left out",
-                      (found.missing == 1 ? "1 place" : found.missing + " places")
-                          + " in this preset could not be found. The rest are ready to review.");
+                      Str.t(R.string.some_places_were_left_out),
+                      Str.q(R.plurals.places_missing, found.missing, found.missing));
               });
         });
   }
@@ -2893,20 +2849,18 @@ public final class MainActivity extends Activity {
   private void contacts() {
     if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != 0
         || checkSelfPermission(Manifest.permission.WRITE_CONTACTS) != 0) {
-      dialog("Optional contacts access")
+      dialog(Str.t(R.string.optional_contacts_access))
           .setMessage(
-              "Contacts deletion needs Android contacts permission. It removes provider records,"
-                  + " not physical-flash remnants. Synced contacts may also be removed from their"
-                  + " linked account by Android sync.")
+              Str.t(R.string.contacts_deletion_needs_android_contacts_permiss))
           .setPositiveButton(
-              "Continue",
+              Str.t(R.string.continue_on),
               (a, b) ->
                   requestPermissions(
                       new String[] {
                         Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS
                       },
                       ASK_CONTACTS))
-          .setNegativeButton("Cancel", null)
+          .setNegativeButton(Str.t(R.string.cancel), null)
           .show();
       return;
     }
@@ -2927,62 +2881,60 @@ public final class MainActivity extends Activity {
                       ContactsContract.Contacts.DISPLAY_NAME_PRIMARY + " ASC")) {
             if (cursor != null)
               while (cursor.moveToNext() && names.size() < 500) {
-                names.add(cursor.getString(1) == null ? "Unnamed contact" : cursor.getString(1));
+                names.add(cursor.getString(1) == null ? Str.t(R.string.unnamed_contact) : cursor.getString(1));
                 records.add(recordsOf(cursor.getLong(0)));
               }
             handler.post(
                 () -> {
                   if (!unlocked || stopped || isFinishing()) return;
                   if (names.isEmpty()) {
-                    message("No contacts", "There are no contacts on this phone.");
+                    message(Str.t(R.string.no_contacts), Str.t(R.string.there_are_no_contacts_on_this));
                     return;
                   }
                   boolean[] checked = new boolean[names.size()];
-                  dialog("Select contacts · up to 500 shown")
+                  dialog(Str.t(R.string.select_contacts_up_to_500_shown))
                       .setMultiChoiceItems(
                           names.toArray(new String[0]), checked, (a, n, yes) -> checked[n] = yes)
                       .setPositiveButton(
-                          "Review",
+                          Str.t(R.string.review),
                           (a, b) -> {
                             List<Set<Long>> chosen = new ArrayList<>();
                             for (int n = 0; n < names.size(); n++)
                               if (checked[n]) chosen.add(records.get(n));
                             if (chosen.isEmpty()) return;
-                            EditText confirm = input("Type DELETE CONTACTS", false);
+                            String word = Str.t(R.string.delete_contacts_word);
+                              EditText confirm = input(Str.f(R.string.type_word, word), false);
                             dialog(
-                                    chosen.size() == 1
-                                        ? "Delete 1 contact?"
-                                        : "Delete " + chosen.size() + " contacts?")
+                                    Str.q(
+                                      R.plurals.delete_contacts_title,
+                                      chosen.size(),
+                                      chosen.size()))
                                 .setMessage(
-                                    "This deletes Android contact records. It does not overwrite"
-                                        + " the contacts database. Linked accounts may sync the"
-                                        + " deletion. No eraser app with the same access can"
-                                        + " guarantee removal of physical database remnants.")
+                                    Str.t(R.string.this_deletes_android_contact_records_it))
                                 .setView(confirm)
                                 .setPositiveButton(
-                                    "Delete",
+                                    Str.t(R.string.delete),
                                     (x, y) -> {
-                                      if (!confirm
-                                          .getText()
-                                          .toString()
-                                          .trim()
-                                          .equals("DELETE CONTACTS")) {
-                                        toast("Confirmation did not match");
+                                      if (!Words.typed(
+                                            confirm.getText(),
+                                            R.string.delete_contacts_word,
+                                            "DELETE CONTACTS")) {
+                                        toast(Str.t(R.string.confirmation_did_not_match));
                                         return;
                                       }
                                       deleteContacts(chosen);
                                     })
-                                .setNegativeButton("Cancel", null)
+                                .setNegativeButton(Str.t(R.string.cancel), null)
                                 .show();
                           })
-                      .setNegativeButton("Cancel", null)
+                      .setNegativeButton(Str.t(R.string.cancel), null)
                       .show();
                 });
           } catch (Exception e) {
             handler.post(
                 () ->
                     message(
-                        "Contacts unavailable", "Check contacts permission in Android Settings."));
+                        Str.t(R.string.contacts_unavailable), Str.t(R.string.check_contacts_permission_in_android_settings)));
           }
         });
   }
@@ -3050,17 +3002,8 @@ public final class MainActivity extends Activity {
           Runnable report =
               () ->
                   message(
-                      "Contacts operation finished",
-                      d
-                          + (d == 1 ? " contact removed. " : " contacts removed. ")
-                          + f
-                          + " could not be removed."
-                          + (m > 0
-                              ? " "
-                                  + m
-                                  + " had changed since you chose them, so they were left alone."
-                              : "")
-                          + " This was provider deletion, without physical-byte overwrite.");
+                      Str.t(R.string.contacts_operation_finished),
+                      contactsResult(d, f, m));
           handler.post(
               () -> {
                 if (unlocked) report.run();
@@ -3069,47 +3012,55 @@ public final class MainActivity extends Activity {
         });
   }
 
+  private static String contactsResult(int done, int issues, int changed) {
+    String text =
+        Words.join(
+            Str.q(R.plurals.contacts_removed, done, done),
+            Str.q(R.plurals.contacts_failed, issues, issues));
+    if (changed > 0) text = Words.join(text, Str.q(R.plurals.contacts_changed, changed, changed));
+    return Words.join(text, Str.t(R.string.contacts_provider_only));
+  }
+
   private void reportsScreen() {
-    caption("TRANSPARENT OPERATION RECORDS");
-    title("Erasure reports", "Encrypted locally. Export only when you choose.");
+    caption(Str.t(R.string.transparent_operation_records));
+    title(Str.t(R.string.erasure_reports), Str.t(R.string.encrypted_locally_export_only_when_you));
     JSONArray reports = state.reports();
     if (reports.length() == 0)
       notice(
-          "No saved reports yet",
-          "Completed sessions appear here when history is enabled. Reports describe what actually"
-              + " happened and any limits or failures.");
+          Str.t(R.string.no_saved_reports_yet),
+          Str.t(R.string.completed_sessions_appear_here_when_history));
     for (int n = 0; n < reports.length(); n++) {
       JSONObject entry = reports.optJSONObject(n);
       if (entry == null) continue;
       action(
           "reports",
-          entry.optString("status", "Operation"),
-          Reports.date(entry.optLong("finished")) + " · " + entry.optInt("completed") + " completed",
+          Words.show(entry.optString("status", "Operation")),
+          Reports.date(entry.optLong("finished")) + " · " + Str.q(
+                  R.plurals.count_completed, entry.optInt("completed"), entry.optInt("completed")),
           () -> openReport(entry.optString("id")));
     }
     if (reports.length() > 0)
       button(
           body,
-          "Clear report history",
+          Str.t(R.string.clear_report_history),
           false,
           () ->
-              dialog("Clear history?")
+              dialog(Str.t(R.string.clear_history))
                   .setMessage(
-                      "Remove IShred’s encrypted operation records. Export any records you want to"
-                          + " keep first. Exported copies are unaffected.")
+                      Str.t(R.string.remove_ishreds_encrypted_operation_records_expor))
                   .setPositiveButton(
-                      "Clear history",
+                      Str.t(R.string.clear_history_2),
                       (a, b) -> {
                         try {
                           state.clearReports();
                         } catch (IllegalStateException e) {
                           message(
-                              "Could not clear the history",
-                              "Check that the phone has free storage and try again.");
+                              Str.t(R.string.could_not_clear_the_history),
+                              Str.t(R.string.check_that_the_phone_has_free_2));
                         }
                         render();
                       })
-                  .setNegativeButton("Cancel", null)
+                  .setNegativeButton(Str.t(R.string.cancel), null)
                   .show());
   }
 
@@ -3122,8 +3073,8 @@ public final class MainActivity extends Activity {
                 if (report != null) reportDetail(report);
                 else if (unlocked)
                   message(
-                      "Report unavailable",
-                      "This saved report could not be opened. It may have been damaged.");
+                      Str.t(R.string.report_unavailable),
+                      Str.t(R.string.this_saved_report_could_not_be));
               });
         });
   }
@@ -3141,11 +3092,11 @@ public final class MainActivity extends Activity {
                 t.setPadding(d(22), d(12), d(22), d(12));
                 ScrollView s = new ScrollView(this);
                 s.addView(t);
-                dialog("Operation record")
+                dialog(Str.t(R.string.operation_record))
                     .setView(s)
-                    .setPositiveButton("Export PDF", (a, b) -> export(report, true))
-                    .setNeutralButton("Export signed JSON", (a, b) -> export(report, false))
-                    .setNegativeButton("Close", null)
+                    .setPositiveButton(Str.t(R.string.export_pdf), (a, b) -> export(report, true))
+                    .setNeutralButton(Str.t(R.string.export_signed_json), (a, b) -> export(report, false))
+                    .setNegativeButton(Str.t(R.string.close), null)
                     .show();
               });
         });
@@ -3176,7 +3127,7 @@ public final class MainActivity extends Activity {
     try {
       startActivityForResult(i, EXPORT);
     } catch (Exception e) {
-      toast("No document destination is available");
+      toast(Str.t(R.string.no_document_destination_is_available));
     }
   }
 
@@ -3207,32 +3158,31 @@ public final class MainActivity extends Activity {
           final boolean done = written;
           handler.post(
               () -> {
-                if (done) toast("Report exported");
+                if (done) toast(Str.t(R.string.report_exported));
                 else
                   message(
-                      "Export failed",
+                      Str.t(R.string.export_failed),
                       report == null
-                          ? "IShred was closed before the report was saved. Open it in Reports and"
-                              + " export it again."
-                          : "The report could not be written. Choose another destination.");
+                          ? Str.t(R.string.ishred_was_closed_before_the_report)
+                          : Str.t(R.string.the_report_could_not_be_written));
               });
         });
   }
 
   private void settingsScreen() {
-    caption("MAKE IT YOURS");
-    title("Settings", "Privacy, appearance and thoughtful defaults.");
-    section("Appearance");
+    caption(Str.t(R.string.make_it_yours));
+    title(Str.t(R.string.settings), Str.t(R.string.privacy_appearance_and_thoughtful_defaults));
+    section(Str.t(R.string.appearance));
     String[] themeIds = {"system", "dark", "amoled", "light"},
-        themeNames = {"Follow system", "Dark graphite", "AMOLED black", "Light"};
+        themeNames = {Str.t(R.string.follow_system), Str.t(R.string.dark_graphite), Str.t(R.string.amoled_black), Str.t(R.string.light)};
     int theme = Math.max(0, Arrays.asList(themeIds).indexOf(state.s("theme", "system")));
     action(
         "media",
-        "Colour theme",
+        Str.t(R.string.colour_theme),
         themeNames[theme],
         () ->
             choice(
-                "Colour theme",
+                Str.t(R.string.colour_theme),
                 themeNames,
                 theme,
                 n -> {
@@ -3240,49 +3190,64 @@ public final class MainActivity extends Activity {
                   render();
                 }));
     String[] layoutIds = {"cards", "compact", "detailed"},
-        layoutNames = {"Comfortable cards", "Compact list", "Detailed file view"};
+        layoutNames = {Str.t(R.string.comfortable_cards), Str.t(R.string.compact_list), Str.t(R.string.detailed_file_view)};
     int layout = Math.max(0, Arrays.asList(layoutIds).indexOf(state.s("layout", "cards")));
     action(
         "file",
-        "Screen layout",
+        Str.t(R.string.screen_layout),
         layoutNames[layout],
         () ->
             choice(
-                "Screen layout",
+                Str.t(R.string.screen_layout),
                 layoutNames,
                 layout,
                 n -> {
                   saveSetting("layout", layoutIds[n]);
                   render();
                 }));
+    String language = Str.language();
+    action(
+        "globe",
+        Str.t(R.string.language),
+        Str.name(language),
+        () -> {
+          String[] names = new String[Str.LANGUAGES.length + 1];
+          names[0] = Str.name("");
+          for (int n = 1; n < names.length; n++) names[n] = Str.name(Str.LANGUAGES[n - 1]);
+          choice(
+              Str.t(R.string.language),
+              names,
+              Arrays.asList(Str.LANGUAGES).indexOf(language) + 1,
+              n -> setLanguage(n == 0 ? "" : Str.LANGUAGES[n - 1]));
+        });
     toggle(
-        "Animations", "Subtle motion that respects Android’s animation settings.", "motion", true);
+        Str.t(R.string.animations), Str.t(R.string.subtle_motion_that_respects_androids_animation), "motion", true);
     toggle(
-        "Show hidden files",
-        "Include dot-prefixed files and folders in the browser.",
+        Str.t(R.string.show_hidden_files),
+        Str.t(R.string.include_dot_prefixed_files_and_folders),
         "hidden",
         false);
     toggle(
-        "Image thumbnail previews",
-        "Decode previews in memory only. No image copies or thumbnail cache are stored by IShred.",
+        Str.t(R.string.image_thumbnail_previews),
+        Str.t(R.string.decode_previews_in_memory_only_no),
         "previews",
         false);
-    section("App protection");
+    section(Str.t(R.string.app_protection));
     action(
         "lock",
-        state.b("lock", false) ? "App lock enabled" : "Enable optional app lock",
+        state.b("lock", false) ? Str.t(R.string.app_lock_enabled) : Str.t(R.string.enable_optional_app_lock),
         state.b("lock", false)
-            ? "Change password, locking or disable"
-            : "Password or PIN; biometrics optional",
+            ? Str.t(R.string.change_password_locking_or_disable)
+            : Str.t(R.string.password_or_pin_biometrics_optional),
         () -> {
           if (!state.b("lock", false)) setupLock();
           else
-            dialog("App lock")
+            dialog(Str.t(R.string.app_lock))
                 .setItems(
-                    new String[] {"Change password / PIN", "Disable app lock", "Lock now"},
+                    new String[] {Str.t(R.string.change_password_pin), Str.t(R.string.disable_app_lock), Str.t(R.string.lock_now)},
                     (a, n) -> {
-                      if (n == 0) confirmOwner("Change password / PIN", this::setupLock);
-                      else if (n == 1) confirmOwner("Disable app lock", this::disableLock);
+                      if (n == 0) confirmOwner(Str.t(R.string.change_password_pin), this::setupLock);
+                      else if (n == 1) confirmOwner(Str.t(R.string.disable_app_lock), this::disableLock);
                       else {
                         unlocked = false;
                         render();
@@ -3292,23 +3257,29 @@ public final class MainActivity extends Activity {
         });
     if (state.b("lock", false)) {
       toggle(
-          "Allow biometrics",
-          "Use Android’s biometric prompt as an alternative to your password/PIN.",
+          Str.t(R.string.allow_biometrics),
+          Str.t(R.string.use_androids_biometric_prompt_as_an),
           "biometric",
           false);
       long[] lockIds = {0, 30, 60, 300};
-      String[] lockNames = {"Immediately", "30 seconds", "1 minute", "5 minutes"};
+      String[] lockNames = {Str.t(R.string.immediately), Str.t(R.string.t_30_seconds), Str.t(R.string.t_1_minute), Str.t(R.string.t_5_minutes)};
       int lockAt = 0;
       for (int n = 0; n < lockIds.length; n++)
         if (lockIds[n] == state.l("lockSeconds", 0)) lockAt = n;
       final int lockChoice = lockAt;
       action(
           "lock",
-          "Automatic lock",
-          lockAt == 0 ? "When leaving IShred" : lockNames[lockAt] + " after leaving IShred",
+          Str.t(R.string.automatic_lock),
+          Str.t(
+              new int[] {
+                R.string.when_leaving_ishred,
+                R.string.lock_after_30,
+                R.string.lock_after_60,
+                R.string.lock_after_300
+              }[lockAt]),
           () ->
               choice(
-                  "Lock after leaving IShred",
+                  Str.t(R.string.lock_after_leaving_ishred),
                   lockNames,
                   lockChoice,
                   n -> {
@@ -3317,104 +3288,102 @@ public final class MainActivity extends Activity {
                   }));
     }
     toggle(
-        "Hide screenshots & app previews",
-        "Block screenshots and obscure the recent-app preview. This also limits screen-sharing"
-            + " visibility.",
+        Str.t(R.string.hide_screenshots_app_previews),
+        Str.t(R.string.block_screenshots_and_obscure_the_recent),
         "screenPrivacy",
         true);
-    section("Erasure defaults");
+    section(Str.t(R.string.erasure_defaults));
     action(
         "shield",
-        "Default method",
-        Patterns.resolve(state.s("defaultMethod", "random")).name,
+        Str.t(R.string.default_method),
+        Words.show(Patterns.resolve(state.s("defaultMethod", "random")).name),
         () -> methodMenu(true));
     toggle(
-        "Read-back verification",
-        "The usual choice for new selections. Not a guarantee about hidden flash storage.",
+        Str.t(R.string.read_back_verification),
+        Str.t(R.string.the_usual_choice_for_new_selections),
         "verify",
         true);
     int reserveAt = Math.max(0, Arrays.asList(1L, 2L, 4L, 8L).indexOf(state.l("reserveGiB", 2)));
     action(
         "storage",
-        "Reserved free space",
-        state.l("reserveGiB", 2) + " GiB",
+        Str.t(R.string.reserved_free_space),
+        Str.f(R.string.size_gib, state.l("reserveGiB", 2)),
         () ->
             choice(
-                "Free-space overwrite reserve",
-                new String[] {"1 GiB", "2 GiB", "4 GiB", "8 GiB"},
+                Str.t(R.string.free_space_overwrite_reserve),
+                new String[] {
+                  Str.f(R.string.size_gib, 1),
+                  Str.f(R.string.size_gib, 2),
+                  Str.f(R.string.size_gib, 4),
+                  Str.f(R.string.size_gib, 8)
+                },
                 reserveAt,
                 n -> {
                   saveSetting("reserveGiB", new int[] {1, 2, 4, 8}[n]);
                   render();
                 }));
-    section("Report privacy");
+    section(Str.t(R.string.report_privacy));
     toggle(
-        "Save encrypted report history",
-        "Keep up to 100 local records within an 8 MiB history budget. Turn off to retain the latest"
-            + " result only in memory.",
+        Str.t(R.string.save_encrypted_report_history),
+        Str.t(R.string.keep_up_to_100_local_records),
         "history",
         true);
     toggle(
-        "Include names & paths in future reports",
-        "Off by default. Detailed reports can expose sensitive filenames when exported.",
+        Str.t(R.string.include_names_paths_in_future_reports),
+        Str.t(R.string.off_by_default_detailed_reports_can),
         "detailedReports",
         false);
     toggle(
-        "Weekly review reminder",
-        "Local notification; deletion always requires a review. Reopen IShred after reboot to"
-            + " restore it.",
+        Str.t(R.string.weekly_review_reminder),
+        Str.t(R.string.local_notification_deletion_always_requires_a),
         "reminders",
         false);
     action(
         "shield",
-        "Permissions",
-        "Review optional access in Android Settings",
+        Str.t(R.string.permissions),
+        Str.t(R.string.review_optional_access_in_android_settings),
         () ->
             startActivity(
                 new Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.parse("package:" + getPackageName()))));
-    action("info", "Help & privacy policy", "Available completely offline", () -> go("help"));
+    action("info", Str.t(R.string.help_privacy_policy), Str.t(R.string.available_completely_offline), () -> go("help"));
     String version = Reports.appVersion(this);
-    section("About");
+    section(Str.t(R.string.about));
     action(
         "check",
-        "Check for a newer version",
-        "You have version " + version,
+        Str.t(R.string.check_for_a_newer_version),
+        Str.f(R.string.you_have_version, version),
         () ->
-            dialog("Check for a newer version")
+            dialog(Str.t(R.string.check_for_a_newer_version))
                 .setMessage(
-                    "You have IShred "
-                        + version
-                        + ".\n\nIShred never goes online, so it cannot check by itself. This opens"
-                        + " the IShred page on TorusApps.com in your browser, which shows the newest"
-                        + " version.\n\nIf it is newer, download it there and install it over this one."
-                        + " Do not uninstall first: that removes your settings and reports.")
-                .setPositiveButton("Open IShred page", (a, b) -> openLink(SITE))
-                .setNegativeButton("Cancel", null)
+                    Str.f(R.string.you_have_ishred_ishred_never_goes, version))
+                .setPositiveButton(Str.t(R.string.open_ishred_page), (a, b) -> openLink(SITE))
+                .setNegativeButton(Str.t(R.string.cancel), null)
                 .show());
-    action("grid", "More apps", "All Jonathan Jackson's apps on torusapps.com", () -> openLink(TORUS));
-    action("globe", "Website", "torusapps.com/ishred", () -> openLink(SITE));
-    action("lock", "Privacy policy", "torusapps.com/privacy", () -> openLink(PRIVACY));
-    action("file", "Email", EMAIL, () -> email());
-    action("file", "Open source (GPL-3.0)", "View source and licence", () -> openLink(SOURCE));
+    action("grid", Str.t(R.string.more_apps), Str.t(R.string.all_jonathan_jacksons_apps_on_torusapps), () -> openLink(TORUS));
+    action("globe", Str.t(R.string.website), "torusapps.com/ishred", () -> openLink(SITE));
+    action("lock", Str.t(R.string.privacy_policy), "torusapps.com/privacy", () -> openLink(PRIVACY));
+    action("file", Str.t(R.string.email), EMAIL, () -> email());
+    action("file", Str.t(R.string.open_source_gpl_3_0), Str.t(R.string.view_source_and_licence), () -> openLink(SOURCE));
     action(
         "shield",
-        "About IShred",
-        "Version " + version + " · Android 10+ · © Jonathan Jackson",
+        Str.t(R.string.about_ishred),
+        Str.f(R.string.version_android_10_jonathan_jackson, version),
         () ->
             message(
-                "IShred " + version,
-                "Privacy by design.\n"
-                    + "Developed by Jonathan Jackson ©\n"
-                    + "IShred by Jonathan Jackson – torusapps.com. Free software under GPL-3.0.\n\n"
-                    + "No internet permission. No ads, analytics, account system or online licence"
-                    + " checks. No media vault or recovery-code storage. Original files are"
-                    + " processed in place.\n\n"
-                    + "Encrypted settings and report metadata use AES-256-GCM with Android Keystore"
-                    + " protection. Hardware backing depends on the device.\n\n"
-                    + "This independently written app does not use Protectstar branding,"
-                    + " proprietary algorithms or third-party certification."));
+                Str.f(R.string.ishred, version),
+                Str.t(R.string.privacy_by_design_developed_by_jonathan)));
+  }
+
+  /** Saves the choice and builds the screen again in that language, still unlocked. */
+  private void setLanguage(String tag) {
+    if (tag.equals(Str.language()) || !saveSetting(Str.KEY, tag)) return;
+    Str.reread();
+    EraseService.channels(this);
+    languageChangedAt = SystemClock.elapsedRealtime();
+    languageChangedPosition = scroll == null ? 0 : scroll.getScrollY();
+    recreate();
   }
 
   /** Tests switch the opening screen off so it does not cover what they tap. */
@@ -3429,7 +3398,7 @@ public final class MainActivity extends Activity {
     try {
       startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + EMAIL)));
     } catch (Exception e) {
-      toast("No email app found. Write to " + EMAIL);
+      toast(Str.f(R.string.no_email_app_found_write_to, EMAIL));
     }
   }
 
@@ -3438,141 +3407,88 @@ public final class MainActivity extends Activity {
       startActivity(
           new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
     } catch (Exception e) {
-      toast("No web browser is available on this phone");
+      toast(Str.t(R.string.no_web_browser_is_available_on));
     }
   }
 
   private void helpScreen() {
-    caption("KNOW WHAT HAPPENED");
-    title("Help & privacy", "Everything here is available offline.");
-    notice("Limits shared by equivalent apps", Storage.limitations());
+    caption(Str.t(R.string.know_what_happened));
+    title(Str.t(R.string.help_privacy), Str.t(R.string.everything_here_is_available_offline));
+    notice(Str.t(R.string.limits_shared_by_equivalent_apps), Str.t(R.string.limitations));
     String[][] help = {
       {
-        "Choose files",
-        "Use Select files or Select folder to grant access only to items you choose. Optional"
-            + " shared-storage access enables the built-in browser. Selections refer to original"
-            + " files; no content is imported or stored. Android only lets apps read files picked"
-            + " from some of its lists, such as Recent or Images. With storage access on, IShred"
-            + " can overwrite those too."
+        Str.t(R.string.choose_files),
+        Str.t(R.string.use_select_files_or_select_folder)
       },
       {
-        "Overwrite and delete",
-        "Overwrite attempts to replace accessible file bytes before deleting the directory entry."
-            + " If overwriting fails, IShred does not silently fall back to deleting that item. A"
-            + " partially overwritten file may be unusable. Before deletion, each item is renamed to"
-            + " random letters where Android allows it, so its old name is harder to recover."
-            + " Folders chosen in IShred's browser are deleted once empty. Folders chosen through"
-            + " Android's picker are emptied but kept."
+        Str.t(R.string.overwrite_and_delete),
+        Str.t(R.string.overwrite_attempts_to_replace_accessible_file)
       },
       {
-        "Methods and pass counts",
-        "One random pass is the default best-effort choice. Fixed-byte and multi-pass options are"
-            + " available. Extra passes increase time, battery use and storage writes; they do not"
-            + " bypass flash wear levelling or grant extra Android access. IShred does not claim"
-            + " certified military sanitisation."
+        Str.t(R.string.methods_and_pass_counts),
+        Str.t(R.string.one_random_pass_is_the_default)
       },
       {
-        "Read-back verification",
-        "After each pass the file is flushed, read again from start to end, and compared with what"
-            + " was written. A match confirms what Android's file system returns, which for small"
-            + " files can come from the phone's memory. It cannot inspect remapped flash cells,"
-            + " backups or other apps’ private copies."
+        Str.t(R.string.read_back_verification),
+        Str.t(R.string.after_each_pass_the_file_is)
       },
       {
-        "Free-space overwrite",
-        "Writes fresh random temporary data on the chosen volume, then removes its own working"
-            + " files. It leaves the configured space margin and stops on low battery or excessive"
-            + " heat. Android may prevent access to some free space. Physical coverage cannot be"
-            + " verified. If Android ends it early, IShred removes the leftover data the next time"
-            + " it opens."
+        Str.t(R.string.stage_free_space),
+        Str.t(R.string.writes_fresh_random_temporary_data_on)
       },
       {
-        "Protected folders",
-        "Custom local paths and their descendants are excluded. System/private app paths are"
-            + " blocked. Local Android document URIs are resolved for the same protection checks"
-            + " where possible. When custom protected folders exist, unresolved document locations"
-            + " are blocked. Protection does not control another app."
+        Str.t(R.string.protected_folders),
+        Str.t(R.string.custom_local_paths_and_their_descendants)
       },
       {
-        "Duplicates and large files",
-        "Duplicates match by size and SHA-256. One copy in each set stays and is shown beside the"
-            + " others, but cannot be ticked. Nothing is selected automatically. Large-file review"
-            + " shows files of at least 25 MiB. Scan results are held in memory only."
+        Str.t(R.string.duplicates_and_large_files),
+        Str.t(R.string.duplicates_match_by_size_and_sha)
       },
       {
-        "Messaging media",
-        "WhatsApp and Telegram tools browse accessible local attachments. They do not erase private"
-            + " chat databases, recipients’ copies or remote backups. Other eraser apps with the"
-            + " same access face the same restriction."
+        Str.t(R.string.messaging_media),
+        Str.t(R.string.whatsapp_and_telegram_tools_browse_accessible)
       },
       {
-        "Contacts and clipboard",
-        "Contacts removal is a separate provider operation, not database-byte overwrite. Android"
-            + " may sync a contact deletion to connected accounts. A contact that changed after you"
-            + " chose it is left alone. Clipboard clearing affects the"
-            + " current system clipboard, not keyboard histories or copies held elsewhere."
+        Str.t(R.string.contacts_and_clipboard),
+        Str.t(R.string.contacts_removal_is_a_separate_provider)
       },
       {
-        "App lock",
-        "Optional password/PIN with biometric access when enabled. Lock immediately on leaving or"
-            + " after a chosen delay. The current password is needed to change or remove the lock."
-            + " Repeated incorrect passwords cause delays. No recovery codes"
-            + " are stored. If you forget the password and cannot use biometrics, resetting app"
-            + " storage removes IShred settings and reports, not original files."
+        Str.t(R.string.app_lock),
+        Str.t(R.string.optional_password_pin_with_biometric_access)
       },
       {
-        "Report history and export",
-        "Report metadata is encrypted locally. Names and paths are excluded by default. History"
-            + " keeps up to 100 records within an 8 MiB budget. Oversized entry details are"
-            + " summarised in saved history. Export the complete latest report before starting"
-            + " another session or closing IShred. Export PDF or signed JSON directly to your"
-            + " chosen destination. A self-signed local record documents an operation; it is not"
-            + " independent certification. Exported reports can be read by whoever has access to"
-            + " their destination."
+        Str.t(R.string.report_history_and_export),
+        Str.t(R.string.report_metadata_is_encrypted_locally_names)
       },
       {
-        "Stopping and interruption",
-        "Stop requests are checked during processing. Too much heat, or a battery below 15% without"
-            + " power, ends the session. Completed writes cannot be undone. The current file may be"
-            + " partly overwritten. IShred never resumes deletion automatically"
-            + " after a process restart; review remaining files yourself."
+        Str.t(R.string.stopping_and_interruption),
+        Str.t(R.string.stop_requests_are_checked_during_processing)
       },
       {
-        "Presets and reminders",
-        "Presets save references and settings, never file contents. A preset is re-read and must be"
-            + " reviewed and confirmed before erasing. Places that have gone are left out. Weekly reminders only invite a review; they"
-            + " never erase files. Android controls notification delivery."
+        Str.t(R.string.presets_and_reminders),
+        Str.t(R.string.presets_save_references_and_settings_never)
       },
       {
-        "Privacy policy",
-        "IShred has no internet permission, advertisements, analytics, tracking or online accounts."
-            + " It processes files locally in their existing locations. It retains only encrypted"
-            + " settings, optional selection presets and operation-report metadata. No media or"
-            + " file copies are retained. Free-space processing creates temporary random data and"
-            + " removes it afterwards. Optional contacts permission is used only for selected"
-            + " contact deletion. Android’s file picker and any destination you choose operate"
-            + " under their own policies. Device/app backups are disabled for IShred."
+        Str.t(R.string.privacy_policy),
+        Str.t(R.string.ishred_has_no_internet_permission_advertisements)
       },
       {
-        "Preparing a phone for handover",
-        "Back up data you want to keep, review linked accounts and external storage, and use the"
-            + " device manufacturer’s factory-reset instructions. A normal app cannot issue a"
-            + " hardware-level whole-device purge or verify the manufacturer’s implementation."
-            + " IShred does not automatically reset your phone."
+        Str.t(R.string.preparing_a_phone_for_handover),
+        Str.t(R.string.back_up_data_you_want_to)
       }
     };
-    for (String[] h : help) action("info", h[0], "Read explanation", () -> message(h[0], h[1]));
+    for (String[] h : help) action("info", h[0], Str.t(R.string.read_explanation), () -> message(h[0], h[1]));
   }
 
   private void disableLock() {
     try {
       state.disableLock();
       render();
-      toast("App lock switched off");
+      toast(Str.t(R.string.app_lock_switched_off));
     } catch (IllegalStateException error) {
       message(
-          "Could not disable lock",
-          "Check free storage and try again. The current lock remains enabled in memory.");
+          Str.t(R.string.could_not_disable_lock),
+          Str.t(R.string.check_free_storage_and_try_again));
     }
   }
 
@@ -3580,17 +3496,17 @@ public final class MainActivity extends Activity {
   private void confirmOwner(String title, Runnable allowed) {
     long wait = state.retryWait();
     if (wait > 0) {
-      toast("Try again in " + (wait / 1000 + 1) + " seconds");
+      toast(tryAgain(wait));
       return;
     }
     LinearLayout box = col();
     box.setPadding(d(22), d(8), d(22), 0);
-    EditText current = input("Current PIN or password", true);
+    EditText current = input(Str.t(R.string.current_pin_or_password), true);
     add(box, current, -2);
     dialog(title)
         .setView(box)
         .setPositiveButton(
-            "Continue",
+            Str.t(R.string.continue_on),
             (a, b) -> {
               char[] value = current.getText().toString().toCharArray();
               current.setText("");
@@ -3604,12 +3520,17 @@ public final class MainActivity extends Activity {
                           else state.wrongTry();
                           if (!unlocked || stopped || isFinishing()) return;
                           if (ok) allowed.run();
-                          else toast("PIN or password did not match");
+                          else toast(Str.t(R.string.pin_or_password_did_not_match));
                         });
                   });
             })
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(Str.t(R.string.cancel), null)
         .show();
+  }
+
+  private static String tryAgain(long wait) {
+    int seconds = (int) (wait / 1000 + 1);
+    return Str.q(R.plurals.try_again_seconds, seconds, seconds);
   }
 
   private boolean check(char[] value) {
@@ -3625,19 +3546,18 @@ public final class MainActivity extends Activity {
   private void setupLock() {
     LinearLayout box = col();
     box.setPadding(d(22), d(8), d(22), 0);
-    EditText one = input("New PIN or password", true), two = input("Repeat PIN or password", true);
+    EditText one = input(Str.t(R.string.new_pin_or_password), true), two = input(Str.t(R.string.repeat_pin_or_password), true);
     add(box, one, -2);
     Space gap = new Space(this);
     add(box, gap, 12);
     add(box, two, -2);
     AlertDialog dlg =
-        dialog("Set app lock")
+        dialog(Str.t(R.string.set_app_lock))
             .setMessage(
-                "Use at least 6 digits for a PIN or 10 characters for a password. There is no"
-                    + " recovery-code feature. Keep your credential safe.")
+                Str.t(R.string.use_at_least_6_digits_for))
             .setView(box)
-            .setPositiveButton("Enable lock", null)
-            .setNegativeButton("Cancel", null)
+            .setPositiveButton(Str.t(R.string.enable_lock), null)
+            .setNegativeButton(Str.t(R.string.cancel), null)
             .create();
     dlg.setOnShowListener(
         v ->
@@ -3647,7 +3567,7 @@ public final class MainActivity extends Activity {
                       String p = one.getText().toString(), repeat = two.getText().toString();
                       boolean pin = p.matches("[0-9]{6,}");
                       if (!p.equals(repeat) || (!pin && p.length() < 10) || p.length() > 256) {
-                        toast("Match both entries: 6+ digits or 10+ characters");
+                        toast(Str.t(R.string.match_both_entries_6_digits_or));
                         return;
                       }
                       dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
@@ -3669,15 +3589,15 @@ public final class MainActivity extends Activity {
                                     }
                                     unlocked = true;
                                     render();
-                                    toast("App lock enabled");
+                                    toast(Str.t(R.string.app_lock_enabled));
                                   });
                             } catch (Exception e) {
                               handler.post(
                                   () -> {
                                     dlg.dismiss();
                                     message(
-                                        "Lock setup failed",
-                                        "Could not securely save the app credential.");
+                                        Str.t(R.string.lock_setup_failed),
+                                        Str.t(R.string.could_not_securely_save_the_app));
                                   });
                             } finally {
                               Arrays.fill(chars, '\0');
@@ -3699,31 +3619,29 @@ public final class MainActivity extends Activity {
     LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(d(160), d(160));
     hp.gravity = Gravity.CENTER;
     body.addView(shield, hp);
-    TextView heading = text("Welcome back.", 30, ink, true);
+    TextView heading = text(Str.t(R.string.welcome_back), 30, ink, true);
     heading.setGravity(Gravity.CENTER);
     add(body, heading, -2);
     gap(12);
-    TextView sub = text("Unlock your private workspace.", 14, muted, false);
+    TextView sub = text(Str.t(R.string.unlock_your_private_workspace), 14, muted, false);
     sub.setGravity(Gravity.CENTER);
     add(body, sub, -2);
     gap(28);
-    EditText pass = input("PIN or password", true);
+    EditText pass = input(Str.t(R.string.pin_or_password), true);
     add(body, pass, -2);
     gap(16);
-    button(body, authBusy ? "Checking…" : "Unlock IShred", true, () -> authenticate(pass));
+    button(body, authBusy ? Str.t(R.string.checking) : Str.t(R.string.unlock_ishred), true, () -> authenticate(pass));
     if (state.b("biometric", false))
-      button(body, "Unlock with biometrics", false, () -> biometrics());
+      button(body, Str.t(R.string.unlock_with_biometrics), false, () -> biometrics());
     gap(12);
-    TextView forgot = text("Forgotten your credential?", 12, muted, false);
+    TextView forgot = text(Str.t(R.string.forgotten_your_credential), 12, muted, false);
     forgot.setGravity(Gravity.CENTER);
     forgot.setPadding(0, d(16), 0, d(16));
     forgot.setOnClickListener(
         v ->
             message(
-                "Lock recovery",
-                "No recovery codes are stored. Try biometrics if enabled. Otherwise use Android"
-                    + " Settings → Apps → IShred → Storage → Clear data. This removes IShred"
-                    + " settings and reports, not original media or files."));
+                Str.t(R.string.lock_recovery),
+                Str.t(R.string.no_recovery_codes_are_stored_try)));
     add(body, forgot, -2);
     pass.setOnEditorActionListener(
         (v, a, event) -> {
@@ -3736,7 +3654,7 @@ public final class MainActivity extends Activity {
     if (authBusy) return;
     long wait = state.retryWait();
     if (wait > 0) {
-      toast("Try again in " + (wait / 1000 + 1) + " seconds");
+      toast(tryAgain(wait));
       return;
     }
     char[] value = pass.getText().toString().toCharArray();
@@ -3759,7 +3677,7 @@ public final class MainActivity extends Activity {
                 if (success) unlockDone();
                 else {
                   if (!unlocked) render();
-                  toast("PIN or password did not match");
+                  toast(Str.t(R.string.pin_or_password_did_not_match));
                 }
               });
         });
@@ -3767,16 +3685,16 @@ public final class MainActivity extends Activity {
 
   private void biometrics() {
     if (state.retryWait() > 0) {
-      toast("Wait for the current retry delay");
+      toast(Str.t(R.string.wait_for_the_current_retry_delay));
       return;
     }
     try {
       if (biometricSignal != null) biometricSignal.cancel();
       biometricSignal = new CancellationSignal();
       new BiometricPrompt.Builder(this)
-          .setTitle("Unlock IShred")
-          .setSubtitle("Use your device biometrics")
-          .setNegativeButton("Use PIN / password", getMainExecutor(), (a, b) -> {})
+          .setTitle(Str.t(R.string.unlock_ishred))
+          .setSubtitle(Str.t(R.string.use_your_device_biometrics))
+          .setNegativeButton(Str.t(R.string.use_pin_password), getMainExecutor(), (a, b) -> {})
           .build()
           .authenticate(
               biometricSignal,
@@ -3794,7 +3712,7 @@ public final class MainActivity extends Activity {
                 }
               });
     } catch (Exception e) {
-      toast("Biometrics unavailable. Use your PIN or password.");
+      toast(Str.t(R.string.biometrics_unavailable_use_your_pin_or));
     }
   }
 
@@ -3864,8 +3782,11 @@ public final class MainActivity extends Activity {
                   Runnable tell =
                       () -> {
                         if (readOnly > 0)
-                          readOnlyMessage(readOnly == 1 ? "The file" : readOnly + " files");
-                        else if (issue != null) message("Some items could not be selected", issue);
+                          readOnlyMessage(
+                          readOnly == 1
+                              ? Str.t(R.string.read_only_the_file)
+                              : Str.q(R.plurals.read_only_files, readOnly, readOnly));
+                        else if (issue != null) message(Str.t(R.string.some_items_could_not_be_selected), Words.show(issue));
                       };
                   if (readOnly == 0 && issue == null) return;
                   // The app lock may have closed while the picker was open. Tell the user after it.
@@ -3884,7 +3805,7 @@ public final class MainActivity extends Activity {
     if (Storage.broad(this) && Storage.localProvider(uri)) {
       File path = Storage.resolvedDocumentPath(this, uri);
       if (path != null && path.isFile() && path.canWrite()) {
-        if (Storage.protectedPath(this, path)) throw new IOException("This location is protected");
+        if (Storage.protectedPath(this, path)) throw new IOException(Str.t(R.string.storage_protected));
         return Storage.fileItem(this, path);
       }
     }
@@ -3902,20 +3823,18 @@ public final class MainActivity extends Activity {
           && checkSelfPermission(Manifest.permission.WRITE_CONTACTS) == 0) contacts();
       else
         message(
-            "Contacts access not granted",
-            "Both read and write contacts permissions are needed. No contacts were changed. You can"
-                + " enable them later in Android Settings.");
+            Str.t(R.string.contacts_access_not_granted),
+            Str.t(R.string.both_read_and_write_contacts_permissions));
     } else if (request == ASK_REMINDER) {
       if (Build.VERSION.SDK_INT >= 33
           && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != 0) reminderRefused();
     } else if (request == ASK_STORAGE) {
-      if (Storage.broad(this)) toast("Shared-storage browsing enabled");
+      if (Storage.broad(this)) toast(Str.t(R.string.shared_storage_browsing_enabled));
       else if (!shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE))
         message(
-            "Storage access is off",
-            "Android will not ask again. To use Browse files, allow Storage in Android Settings →"
-                + " Apps → IShred → Permissions. Choosing single files still works.");
-      else toast("Selected-file access remains available");
+            Str.t(R.string.storage_access_is_off),
+            Str.t(R.string.android_will_not_ask_again_to));
+      else toast(Str.t(R.string.selected_file_access_remains_available));
     }
   }
 
@@ -3956,6 +3875,7 @@ public final class MainActivity extends Activity {
   @Override
   public void onConfigurationChanged(Configuration c) {
     super.onConfigurationChanged(c);
+    EraseService.channels(this);
     render();
   }
 

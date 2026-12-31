@@ -212,7 +212,7 @@ final class Design {
     Shield(Context c, boolean motion) {
       super(c);
       this.motion = motion;
-      setContentDescription("IShred shield");
+      setContentDescription(Str.t(R.string.shield));
     }
 
     protected void onAttachedToWindow() {
@@ -311,7 +311,7 @@ final class Design {
 
     void set(float f) {
       fraction = Math.max(0, Math.min(1, f));
-      setContentDescription(Math.round(fraction * 100) + " percent done");
+      setContentDescription(Str.f(R.string.percent_done, Math.round(fraction * 100)));
       invalidate();
     }
 
@@ -331,7 +331,8 @@ final class Design {
       p.setTextSize(dp(getContext(), 38));
       p.setTextAlign(Paint.Align.CENTER);
       c.drawText(
-          String.format(java.util.Locale.UK, "%.1f%%", fraction * 100),
+          Str.f(
+              R.string.ring_percent, String.format(Str.locale(), "%.1f", fraction * 100)),
           cx,
           cy + dp(getContext(), 12),
           p);

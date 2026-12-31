@@ -33,7 +33,8 @@ public final class Reports {
   }
 
   public static String date(long ms) {
-    return new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.UK).format(new Date(ms));
+    return new SimpleDateFormat(Str.t(R.string.date_time_pattern), Str.locale())
+        .format(new Date(ms));
   }
 
   public static String summary(JSONObject report) {
@@ -43,68 +44,74 @@ public final class Reports {
   public static String summary(JSONObject report, int most) {
     JSONObject p = payload(report);
     StringBuilder b = new StringBuilder();
-    b.append("IShred operation report\n\n")
-        .append("Status: ")
-        .append(p.optString("status"))
-        .append("\nStarted: ")
-        .append(date(p.optLong("started")))
-        .append("\nFinished: ")
-        .append(date(p.optLong("finished")))
-        .append("\nScope: ")
-        .append(p.optString("scope"))
-        .append("\nMethod: ")
-        .append(p.optString("method"))
-        .append("\nPasses: ")
-        .append(p.optInt("passes"))
-        .append("\nCompleted: ")
-        .append(p.optInt("completed"))
-        .append(p.has("foldersRemoved") ? "\nEmpty folders removed: " + p.optInt("foldersRemoved") : "")
-        .append("\nNeeds attention: ")
-        .append(p.optInt("failed"))
-        .append("\nUnprocessed: ")
-        .append(p.optInt("remaining"))
-        .append("\nBytes written: ")
-        .append(p.optLong("bytesWritten"))
-        .append(
-            p.has("namesScrambled")
-                ? "\nNames scrambled before deletion: " + p.optInt("namesScrambled")
-                : "")
-        .append("\nSignature: ")
-        .append(PrivateState.valid(report) ? "Valid for the embedded signing key" : "Not verified")
-        .append("\n");
-    if (p.has("reason")) b.append("\nNote: ").append(p.optString("reason")).append("\n");
-    if (p.has("journalNote"))
-      b.append("\nNote: ").append(p.optString("journalNote")).append("\n");
-    if (p.has("historyNote"))
-      b.append("\nHistory: ").append(p.optString("historyNote")).append("\n");
+    line(b, R.string.report_heading);
+    b.append("\n");
+    line(b, R.string.report_status, Words.show(p.optString("status")));
+    line(b, R.string.report_started, date(p.optLong("started")));
+    line(b, R.string.report_finished, date(p.optLong("finished")));
+    line(b, R.string.report_scope, Words.show(p.optString("scope")));
+    line(b, R.string.report_method, Words.show(p.optString("method")));
+    line(b, R.string.report_passes, p.optInt("passes"));
+    line(b, R.string.report_completed, p.optInt("completed"));
+    if (p.has("foldersRemoved")) line(b, R.string.report_folders, p.optInt("foldersRemoved"));
+    line(b, R.string.report_attention, p.optInt("failed"));
+    line(b, R.string.report_unprocessed, p.optInt("remaining"));
+    line(b, R.string.report_bytes, p.optLong("bytesWritten"));
+    if (p.has("namesScrambled")) line(b, R.string.report_scrambled, p.optInt("namesScrambled"));
+    line(
+        b,
+        R.string.report_signature,
+        Str.t(
+            PrivateState.valid(report)
+                ? R.string.report_signature_valid
+                : R.string.report_signature_unverified));
+    if (p.has("reason")) {
+      b.append("\n");
+      line(b, R.string.report_note, Words.reason(p.optString("reason")));
+    }
+    if (p.has("journalNote")) {
+      b.append("\n");
+      line(b, R.string.report_note, Words.show(p.optString("journalNote")));
+    }
+    if (p.has("historyNote")) {
+      b.append("\n");
+      line(b, R.string.report_history, Words.show(p.optString("historyNote")));
+    }
     JSONArray entries = p.optJSONArray("entries");
     if (entries != null)
       for (int i = 0; i < Math.min(most, entries.length()); i++) {
         JSONObject e = entries.optJSONObject(i);
         if (e == null) continue;
         b.append("\n")
-            .append(e.optString("name", "Item " + e.optInt("item", i + 1)))
+            .append(
+                e.has("name")
+                    ? e.optString("name")
+                    : Str.f(R.string.report_item, e.optInt("item", i + 1)))
             .append(" · ")
-            .append(e.optString("status", e.optString("cleanup")))
+            .append(Words.show(e.optString("status", e.optString("cleanup"))))
             .append("\n");
         if (e.has("location")) b.append(e.optString("location")).append("\n");
-        if (e.has("reason")) b.append(e.optString("reason")).append("\n");
-        if (e.has("readBack")) b.append("Read-back: ").append(e.optString("readBack")).append("\n");
+        if (e.has("reason")) b.append(Words.show(e.optString("reason"))).append("\n");
+        if (e.has("readBack"))
+          line(b, R.string.report_read_back, Words.show(e.optString("readBack")));
       }
     if (entries != null && entries.length() > most)
       b.append("\n")
-          .append(String.format(Locale.UK, "%,d", entries.length() - most))
-          .append(" more items. Export the report to see them all.\n");
+          .append(
+              Str.q(
+                  R.plurals.report_more, entries.length() - most, Str.n(entries.length() - most)))
+          .append("\n");
     return b.append("\n")
-        .append(Storage.limitations())
-        .append(
-            "\n\n"
-                + "This report records an app operation. It is not independent certification, proof"
-                + " of physical flash sanitisation, or a guarantee about backups. The JSON export"
-                + " contains the signed payload and public key for verification.\n\n"
-                + "© Jonathan Jackson · IShred"
-                + (p.optString("appVersion").isEmpty() ? "" : " " + p.optString("appVersion")))
+        .append(Str.t(R.string.limitations))
+        .append("\n\n")
+        .append(Str.t(R.string.report_statement))
+        .append("\n\n© Jonathan Jackson · IShred")
+        .append(p.optString("appVersion").isEmpty() ? "" : " " + p.optString("appVersion"))
         .toString();
+  }
+
+  private static void line(StringBuilder b, int id, Object... values) {
+    b.append(values.length == 0 ? Str.t(id) : Str.f(id, values)).append("\n");
   }
 
   public static void pdf(JSONObject report, OutputStream output) throws Exception {
@@ -126,13 +133,13 @@ public final class Reports {
         header.setColor(Color.WHITE);
         header.setTextSize(22);
         header.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        c.drawText("IShred / Operation record", 40, 42, header);
+        c.drawText(Str.t(R.string.report_pdf_heading), 40, 42, header);
         int y = 95;
         while (at < lines.size() && y < 785) {
           c.drawText(lines.get(at++), 40, y, paint);
           y += 15;
         }
-        c.drawText("Page " + (pageNum - 1) + " · Local operation record", 40, 820, paint);
+        c.drawText(Str.f(R.string.report_pdf_page, pageNum - 1), 40, 820, paint);
         document.finishPage(page);
       } while (at < lines.size());
       document.writeTo(output);
@@ -156,6 +163,9 @@ public final class Reports {
         int end = Math.min(paragraph.length(), at + count);
         if (end < paragraph.length()) {
           int space = paragraph.lastIndexOf(' ', end);
+          // Chinese has no spaces between words, so a line may end after any character but these.
+          if (Character.isIdeographic(paragraph.codePointAt(end))) space = -1;
+          else if ("，。；：、！？”）".indexOf(paragraph.charAt(end)) >= 0) space = end - 1;
           if (space > at) end = space;
           if (end > at
               && Character.isHighSurrogate(paragraph.charAt(end - 1))

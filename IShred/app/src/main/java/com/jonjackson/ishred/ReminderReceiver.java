@@ -51,6 +51,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
 
   @Override
   public void onReceive(Context c, Intent intent) {
+    Str.init(c);
     if (!PrivateState.get(c).b("reminders", false)) return;
     EraseService.channels(c);
     PendingIntent open =
@@ -70,9 +71,8 @@ public final class ReminderReceiver extends BroadcastReceiver {
               31,
               new Notification.Builder(c, "reminders")
                   .setSmallIcon(R.drawable.ic_notification)
-                  .setContentTitle("IShred · Privacy review")
-                  .setContentText(
-                      "Review files when it suits you. Nothing is deleted automatically.")
+                  .setContentTitle(Str.t(R.string.reminder_title))
+                  .setContentText(Str.t(R.string.reminder_text))
                   .setContentIntent(open)
                   .setAutoCancel(true)
                   .setVisibility(Notification.VISIBILITY_SECRET)

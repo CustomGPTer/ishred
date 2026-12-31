@@ -59,4 +59,11 @@ with tempfile.TemporaryDirectory(prefix='ishred-maven-') as temporary:
             if 'classes.jar' in archive.namelist():
                 with zipfile.ZipFile(io.BytesIO(archive.read('classes.jar'))) as classes:
                     classes.extractall(target)
+    # The text on screen is in the resources, so the simulation needs the ones that build.py made.
+    config = target / 'com/android/tools/test_config.properties'
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(f'android_merged_manifest={root}/app/src/main/AndroidManifest.xml\n'
+                      f'android_merged_assets={root}/app/src/main/assets\n'
+                      'android_custom_package=com.jonjackson.ishred\n'
+                      f'android_resource_apk={root}/build/resources.apk\n')
     subprocess.run([maven, *flags, '-B', '-f', str(root / 'tests/pom.xml'), 'test'], env=env, check=True)

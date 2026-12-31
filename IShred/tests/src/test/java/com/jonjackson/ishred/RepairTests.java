@@ -37,7 +37,6 @@ import org.robolectric.shadows.*;
 @Config(
     sdk = {29, 35},
     qualifiers = "w360dp-h780dp-xxhdpi",
-    manifest = Config.NONE,
     application = Application.class,
     shadows = {RepairTests.AllFiles.class, RepairTests.Disk.class, RepairTests.Grants.class})
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -59,6 +58,7 @@ public class RepairTests {
     AndroidTests.MemoryStore.keys.clear();
     AndroidTests.MemoryStore.certs.clear();
     context = RuntimeEnvironment.getApplication();
+    Str.init(context);
     wipe(context.getNoBackupFilesDir());
     AndroidTests.reset();
     state = PrivateState.get(context);

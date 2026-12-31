@@ -64,6 +64,7 @@ IShred overwrites the files and folders you choose before deleting them, with ei
 - **Presets and reminders:** Save a set of folders and a method, and an optional weekly reminder to review. Nothing is ever deleted on a schedule.
 - **Finished notice:** A notification says how a session ended if you have left IShred.
 - **Contacts and clipboard:** Delete chosen contacts, or clear the clipboard, when you ask.
+- **Eleven languages:** English, French, Spanish, German, Italian, Portuguese (Brazil), Russian, Turkish, Hindi, Indonesian and Simplified Chinese. It follows your phone, or pick one in Settings, under Appearance.
 
 ## Download the IShred APK
 

@@ -89,18 +89,22 @@ public final class EraseService extends Service {
   public static void channels(Context c) {
     NotificationManager nm = c.getSystemService(NotificationManager.class);
     nm.createNotificationChannel(
-        new NotificationChannel(CHANNEL, "Erasure progress", NotificationManager.IMPORTANCE_LOW));
+        new NotificationChannel(
+            CHANNEL, Str.t(R.string.channel_progress), NotificationManager.IMPORTANCE_LOW));
     nm.createNotificationChannel(
         new NotificationChannel(
-            "reminders", "Privacy review reminders", NotificationManager.IMPORTANCE_DEFAULT));
+            "reminders",
+            Str.t(R.string.channel_reminders),
+            NotificationManager.IMPORTANCE_DEFAULT));
     nm.createNotificationChannel(
         new NotificationChannel(
-            RESULTS, "Finished or stopped", NotificationManager.IMPORTANCE_DEFAULT));
+            RESULTS, Str.t(R.string.channel_results), NotificationManager.IMPORTANCE_DEFAULT));
   }
 
   @Override
   public void onCreate() {
     super.onCreate();
+    Str.init(this);
     channels(this);
   }
 
@@ -120,11 +124,10 @@ public final class EraseService extends Service {
 
   /** "12 completed · 1 folder removed · 0 need attention" */
   static String counts() {
-    return completed
-        + " completed · "
-        + (folders > 0 ? folders + (folders == 1 ? " folder" : " folders") + " removed · " : "")
-        + failed
-        + (failed == 1 ? " needs attention" : " need attention");
+    return Str.q(R.plurals.count_completed, completed, completed)
+        + " · "
+        + (folders > 0 ? Str.q(R.plurals.count_folders_removed, folders, folders) + " · " : "")
+        + Str.q(R.plurals.count_attention, failed, failed);
   }
 
   private Notification notification() {
@@ -136,7 +139,7 @@ public final class EraseService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     return new Notification.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle("IShred · " + stage)
+        .setContentTitle(Str.f(R.string.notice_title, Words.show(stage)))
         .setContentText(counts())
         .setContentIntent(openProgress())
         .setOngoing(true)
@@ -144,7 +147,7 @@ public final class EraseService extends Service {
         .setVisibility(Notification.VISIBILITY_SECRET)
         .setProgress(
             100, (int) (total <= 0 ? 0 : Math.min(100, processed * 100.0 / total)), total <= 0)
-        .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
+        .addAction(new Notification.Action.Builder(null, Str.t(R.string.notice_stop), stop).build())
         .build();
   }
 
@@ -451,19 +454,19 @@ public final class EraseService extends Service {
   /** Says how the session ended, unless the user is already looking at the result. */
   private void announce() {
     if (watched) return;
-    String title =
+    int title =
         stage.equals("Completed")
-            ? "Erase finished"
+            ? R.string.notice_finished
             : stage.equals("Completed with issues")
-                ? "Erase finished with issues"
-                : stage.equals("Stopped") ? "Erase stopped" : "Erase needs attention";
-    String text = failure.isEmpty() ? counts() : failure + " " + counts();
+                ? R.string.notice_issues
+                : stage.equals("Stopped") ? R.string.notice_stopped : R.string.notice_attention;
+    String text = failure.isEmpty() ? counts() : Words.join(Words.reason(failure), counts());
     getSystemService(NotificationManager.class)
         .notify(
             RESULT_ID,
             new Notification.Builder(this, RESULTS)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("IShred · " + title)
+                .setContentTitle(Str.f(R.string.notice_title, Str.t(title)))
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(openProgress())

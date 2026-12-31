@@ -31,7 +31,6 @@ import org.robolectric.annotation.*;
 @Config(
     sdk = {29, 35},
     qualifiers = "w360dp-h780dp-xxhdpi",
-    manifest = Config.NONE,
     application = Application.class)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class AndroidTests {
@@ -48,6 +47,7 @@ public class AndroidTests {
     MemoryStore.keys.clear();
     MemoryStore.certs.clear();
     context = RuntimeEnvironment.getApplication();
+    Str.init(context);
     for (File f : context.getNoBackupFilesDir().listFiles())
       if (f.getName().startsWith("metadata.enc")) f.delete();
     File[] records = new File(context.getNoBackupFilesDir(), "records").listFiles();
