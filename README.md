@@ -26,7 +26,7 @@ Python 3, JDK 21 and the Android SDK (build tools 37.0.0, platform 37.2), on Lin
 cd IShred
 ISHRED_TOOLCHAIN="$PWD/toolchain" python3 tools/build.py
 ISHRED_TOOLCHAIN="$PWD/toolchain" python3 tools/test_core.py
-python3 ../.github/verify_apk.py IShred.apk dist/IShred_1.0.5.apk
+python3 ../.github/verify_apk.py IShred.apk dist/IShred_1.0.6.apk
 ```
 
 Without the original key in `private/`, the build signs with a new throwaway key of its own. The last line compares your build with an APK downloaded from torusapps.com or the Releases page.
