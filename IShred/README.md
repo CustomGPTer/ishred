@@ -21,7 +21,7 @@ The APK is written to `dist/IShred_<version>.apk`. Python 3 and a compatible Lin
 chmod +x toolchain/jdk/bin/* toolchain/sdk/build-tools/37.0.0/aapt2 toolchain/sdk/build-tools/37.0.0/zipalign
 ```
 
-The smaller source-only archive excludes the signing secrets and binary toolchain. Set `ISHRED_TOOLCHAIN` to a compatible toolchain directory, or copy the supplied `toolchain` directory from your private recovery package. To preserve the update identity, also restore the original `private` directory. Never distribute that directory publicly.
+The smaller source-only archive excludes the signing secrets and binary toolchain. Set `ISHRED_TOOLCHAIN` to a compatible toolchain directory, or copy the `toolchain` directory from your private recovery package. To preserve the update identity, also restore the original `private` directory. Never distribute that directory publicly.
 
 For future updates, raise the manifest version code and version name and keep the signing key. The build, About screen, reports and release checks read the version from the manifest. `build.py` uses `private/IShred_Signing_Key.p12`, or `private/ishred-release.jks` (the same key) if the PKCS#12 file is not there; `private/signing-password.txt` holds the password.
 
@@ -56,11 +56,11 @@ Copyright © Jonathan Jackson. Third-party build-tool notices are retained in th
 
 ## Error-review update
 
-Version 1.0.1 corrects failure reporting, transactional settings/lock persistence, document-provider folder protection, read-only duplicate review, queued-job handling, completion UI/timing, contact-permission handling and long-path PDF wrapping. See `docs/history/IShred_1.0.1_Error_Review.md`. Android development-test dependencies can be downloaded explicitly with `python3 tools/test_android.py --online`; the installed app and APK build remain offline.
+Version 1.0.1 corrects failure reporting, transactional settings/lock persistence, document-provider folder protection, read-only duplicate review, queued-job handling, completion UI/timing, contact-permission handling and long-path PDF wrapping. Android development-test dependencies can be downloaded explicitly with `python3 tools/test_android.py --online`; the installed app and APK build remain offline.
 
 ## 1.0.2
 
-Version 1.0.2 fixes the weekly reminder being pushed back every time the app opened, version text fixed at 1.0.1, wrong tries not cleared by a biometric unlock, a missing erase notification on Android 13+, a contacts result shown over the lock screen, internal names in Settings and a duplicate protected folder. It adds Check for a newer version, More apps and Website under Settings › About, and the house-style bottom bar. See `docs/history/IShred_1.0.2_Error_Review.md`.
+Version 1.0.2 fixes the weekly reminder being pushed back every time the app opened, version text fixed at 1.0.1, wrong tries not cleared by a biometric unlock, a missing erase notification on Android 13+, a contacts result shown over the lock screen, internal names in Settings and a duplicate protected folder. It adds Check for a newer version, More apps and Website under Settings › About, and the house-style bottom bar.
 
 ## 1.0.5
 
